@@ -8,6 +8,7 @@ import { createMap, avatarMarker, circle, DEFAULT_VIEW, localView } from './map.
 import { mountMapControls } from './mapControls.js';
 import { openCamera } from './camera.js';
 import { registerWorker, alertState, turnOnAlerts, linkToGame } from './push.js';
+import { POWERS, SNIFF_LEVELS, powerBlocked, powersLeft } from './powers.js';
 
 const AVATARS = [
   ['hunter', 'The Hunter'], ['ghost', 'The Ghost'], ['runner', 'The Runner'], ['spotter', 'The Spotter'],
@@ -233,7 +234,21 @@ function detectEvents(prev, st) {
     }
   });
   if (prev.me.team === 'ghost' && st.me.team === 'hunter' && cameraOpen && cam) cam.close();
+  (st.game.power_events || []).forEach((e) => {
+    const k = e.power + e.at;
+    if (toldPowers.has(k)) return;
+    toldPowers.add(k);
+    if (prevPowerKeys(prev).has(k)) return;
+    buzz([40, 40, 40]);
+    toast(`Someone used ${POWERS[e.power] ? POWERS[e.power].name : 'a power'}!`);
+  });
+  if (st.me.team === 'ghost' && st.sniffed_until && !prev.sniffed_until) {
+    buzz([200, 100, 200, 100, 200]); toast('A hunter is sniffing you! Move!', 5000);
+  }
   if (st.game.ping_seq > prev.game.ping_seq) {
+    const newest = (st.pings || []).find((p) => p.kind === 'ping');
+    const gone = newest ? newest.snapshot.filter((s) => s.vanished).length : 0;
+    if (gone) { setTimeout(() => toast(gone === 1 ? 'A ghost vanished from this ping!' : `${gone} ghosts vanished from this ping!`), 1800); }
     buzz([60, 40, 60]);
     toast(st.me.team === 'hunter' ? 'Ping! Ghost positions updated.' : 'Ping! Hunters just saw where you are. Move!');
   }
@@ -284,6 +299,7 @@ function renderLobby() {
         : rulesOf(g).ping ? `<p class="small">Pings every <b>${rulesOf(g).ping} min</b>, whatever the catches.</p>`
         : `<div class="ladder"><span>Pings for ${n} players</span>${ladder.map((m, i) => `<b>${m} min<em>${i === 0 ? 'start' : `${i} catch${i > 1 ? 'es' : ''}`}</em></b>`).join('')}</div>`}
       ${rulesBox(isHost, g)}
+      ${powersBox(isHost, g)}
       ${zoneBox(isHost, g.zone)}
       ${alertsBox()}
       ${isHost ? '<button class="btn primary" id="lStart">Start the hunt</button>' : '<p class="waiting">Waiting for the host to start…</p>'}
@@ -300,6 +316,8 @@ function renderLobby() {
   wireAlerts(screen);
   wireZone(screen);
   wireRules(screen, err);
+  const pw = screen.querySelector('#powersOn');
+  if (pw) pw.onchange = async () => { try { await rpc('set_powers', { ...auth(), p_on: pw.checked }); poll(); } catch (x) { err.textContent = x.message; err.hidden = false; } };
   showLobbyZone(g.zone);
   screen.querySelector('#lLeave').onclick = leaveGame;
   screen.querySelector('#lShare').onclick = async () => {
@@ -364,6 +382,11 @@ map.on('load', () => {
   map.addLayer({ id: 'zone-line', type: 'line', source: 'zone', paint: { 'line-color': '#7C5CD6', 'line-width': 3, 'line-dasharray': [2, 1.5] } });
   map.addSource('acc', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
   map.addLayer({ id: 'acc-fill', type: 'fill', source: 'acc', paint: { 'fill-color': '#818CF8', 'fill-opacity': 0.14 } });
+  map.addSource('radar', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+  map.addLayer({ id: 'radar-fill', type: 'fill', source: 'radar', paint: { 'fill-color': '#EC4899', 'fill-opacity': 0.12 } });
+  map.addLayer({ id: 'radar-line', type: 'line', source: 'radar', paint: { 'line-color': '#EC4899', 'line-width': 2, 'line-dasharray': [1, 1.2] } });
+  map.addSource('decoy', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+  map.addLayer({ id: 'decoy-fill', type: 'fill', source: 'decoy', paint: { 'fill-color': '#22C55E', 'fill-opacity': 0.16 } });
   drawZone(shownZone);
 });
 
@@ -400,7 +423,7 @@ function clearGameMap() {
   if (meMarker) { meMarker.remove(); meMarker = null; }
   const src = map.getSource && map.getSource('acc');
   if (src) src.setData({ type: 'FeatureCollection', features: [] });
-  drawZone(null); zoneKey = '';
+  drawZone(null); zoneKey = ''; setGeo('radar', []); setGeo('decoy', []); decoyPick = false;
   stopGeo(); centered = false; myPos = null; lastFix = 0; geoStarted = 0; geoDenied = false;
 }
 
@@ -443,11 +466,19 @@ function renderLive() {
     ${me.team === 'ghost' && geoStarted && (geoDenied || (Date.now() - geoStarted > 20000 && Date.now() - lastFix > 60000))
       ? '<div class="banner warn">Your location is off. Hunters can see that you have no GPS. Turn location on to play fair.</div>' : ''}
     ${noGps.length ? `<div class="banner warn">No GPS from ${noGps.map((x) => `<b>${esc(x.p.name)}</b> (${x.age_s == null ? 'no signal yet' : 'last ' + fmt(x.age_s) + ' ago'})`).join(', ')}. Pings can't show them.</div>` : ''}
+    ${decoyPick ? '<div class="banner pick"><b>🎭 Tap the map</b> in the green ring (150 to 300 m from you) to place your decoy. <button class="btn soft slim" id="decoyCancel">Cancel</button></div>' : ''}
+    ${S.sniff && ts(S.sniff.until) > t ? `<div class="banner sniff">👃 Sniffing <b>${esc((playerById(S.sniff.target) || {}).name || 'ghost')}</b>: <b>${SNIFF_LEVELS[S.sniff.level] || ''}</b> · <span data-t="sniff">${fmt((ts(S.sniff.until) - t) / 1000)}</span></div>` : ''}
+    ${me.team === 'ghost' && S.sniffed_until && ts(S.sniffed_until) > t ? '<div class="banner warn">👃 <b>A hunter is sniffing you!</b> They can tell if they are getting warmer. Keep moving.</div>' : ''}
     ${me.team === 'ghost' && S.last_seen ? `<div class="banner soft">Hunters last saw you ${fmt((t - ts(S.last_seen.at)) / 1000)} ago</div>` : ''}
     <div class="hud-actions">
       ${me.team === 'hunter' ? '<button class="btn hot" id="gCatch">I caught someone</button><button class="btn soft slim" id="gHints">Hints</button>' : ''}
+      ${g.powers_on ? `<button class="btn soft slim" id="gPowers">⚡ Powers${powersLeft(S, t) ? ` <b class="count">${powersLeft(S, t)}</b>` : ''}</button>` : ''}
       <button class="btn soft slim" id="gMenu" aria-label="Game menu">Menu</button>
     </div>`;
+  const powBtn = hud.querySelector('#gPowers');
+  if (powBtn) powBtn.onclick = openPowers;
+  const dc = hud.querySelector('#decoyCancel');
+  if (dc) dc.onclick = () => { decoyPick = false; setGeo('decoy', []); renderLive(); };
   const catchBtn = hud.querySelector('#gCatch');
   if (catchBtn) catchBtn.onclick = openCatchSheet;
   const hintsBtn = hud.querySelector('#gHints');
@@ -463,7 +494,9 @@ function renderLive() {
   });
   if (me.team === 'hunter') {
     const shown = new Set();
-    (S.pings || []).forEach((pg) => {
+    const radar = (S.pings || []).find((pg) => pg.kind === 'radar' && t - ts(pg.created_at) < 120000);
+    setGeo('radar', radar ? radar.snapshot.filter((s) => s.lat != null).map((s) => circle([s.lng, s.lat], s.r || 250, 64)) : []);
+    (S.pings || []).filter((pg) => pg.kind !== 'radar').forEach((pg) => {
       const age = (t - ts(pg.created_at)) / 60000;
       pg.snapshot.forEach((s) => {
         if (shown.has(s.id) || s.lat == null) return; // newest known position per ghost only
@@ -519,6 +552,7 @@ setInterval(() => {
     else if (k === 'ping') el.textContent = fmt((ts(g.next_ping_at) - t) / 1000);
     else if (k === 'head') el.textContent = fmt((ts(g.hunt_starts_at) - t) / 1000);
     else if (k === 'zone') el.textContent = fmt(zoneOutLeft());
+    else if (k === 'sniff' && S.sniff) el.textContent = fmt((ts(S.sniff.until) - t) / 1000);
   });
 }, 1000);
 
@@ -545,6 +579,79 @@ function openHints() {
       : '<p class="muted">No photos yet. Ghosts send one at every ping.</p>'}
     <button class="btn soft" id="hClose">Close</button></div>`;
   modal.querySelector('#hClose').onclick = () => { modal.innerHTML = ''; };
+}
+
+// ------------------------------------------------------------------ powers
+const toldPowers = new Set();
+const prevPowerKeys = (prev) => new Set(((prev && prev.game.power_events) || []).map((e) => e.power + e.at));
+let decoyPick = false;
+function setGeo(id, features) {
+  const src = map.getSource && map.getSource(id);
+  if (src) src.setData({ type: 'FeatureCollection', features });
+}
+// a ring 150-300 m around the player: where a decoy may go
+function ring([lng, lat], r1, r2, steps = 72) {
+  const outer = circle([lng, lat], r2, steps).geometry.coordinates[0];
+  const inner = circle([lng, lat], r1, steps).geometry.coordinates[0].slice().reverse();
+  return { type: 'Feature', geometry: { type: 'Polygon', coordinates: [outer, inner] }, properties: {} };
+}
+function openPowers() {
+  const t = now();
+  const mine = Object.entries(POWERS).filter(([, p]) => p.team === S.me.team);
+  modal.innerHTML = `<div class="sheet-modal card" role="dialog" aria-modal="true" aria-label="Powers">
+    <h2>⚡ Powers</h2>
+    <p class="muted small">Each power works once per game. Everyone hears that a power was used, but not who used it.</p>
+    <div class="powers">${mine.map(([k, p]) => {
+      const why = powerBlocked(k, S, t);
+      return `<div class="power"><span class="picon">${p.icon}</span><div><b>${p.name}</b><p>${p.what}</p></div>
+        <button class="btn ${why ? 'soft' : 'primary'} slim" data-power="${k}" ${why ? 'disabled' : ''}>${why || 'Use'}</button></div>`;
+    }).join('')}</div>
+    <button class="btn soft" id="pwClose">Close</button></div>`;
+  modal.querySelector('#pwClose').onclick = () => { modal.innerHTML = ''; };
+  modal.querySelectorAll('[data-power]').forEach((b) => b.onclick = () => usePower(b.dataset.power));
+}
+async function firePower(key, extra = {}) {
+  try {
+    await rpc('use_power', { ...auth(), p_power: key, p_target: null, p_lat: null, p_lng: null, ...extra });
+    S.my_powers = [...(S.my_powers || []), key];
+    toast(`${POWERS[key].name} used.`);
+    poll();
+    return true;
+  } catch (x) { toast(x.message, 5000); return false; }
+}
+function usePower(key) {
+  if (key === 'decoy') {
+    modal.innerHTML = '';
+    if (!myPos) return toast('Waiting for your GPS to place a decoy…');
+    decoyPick = true;
+    setGeo('decoy', [ring(myPos, 150, 300)]);
+    map.flyTo({ center: myPos, zoom: 15.6 });
+    renderLive();
+    map.once('click', async (e) => {
+      if (!decoyPick) return;
+      decoyPick = false; setGeo('decoy', []);
+      await firePower('decoy', { p_lat: e.lngLat.lat, p_lng: e.lngLat.lng });
+      renderLive();
+    });
+    return;
+  }
+  if (key === 'sniff') {
+    const ghosts = S.players.filter((p) => p.team === 'ghost');
+    modal.innerHTML = `<div class="sheet-modal card" role="dialog" aria-modal="true" aria-label="Sniff a ghost">
+      <h2>👃 Sniff who?</h2><p class="muted small">For 30 seconds you'll see if you're getting warmer. They get warned.</p>
+      <div class="picklist">${ghosts.map((p) => `<button class="pl" data-id="${p.id}"><img src="/a/${esc(p.avatar)}.png" alt=""><span>${esc(p.name)}</span></button>`).join('') || '<p>No ghosts left.</p>'}</div>
+      <button class="btn soft" id="snClose">Cancel</button></div>`;
+    modal.querySelector('#snClose').onclick = () => { modal.innerHTML = ''; };
+    modal.querySelectorAll('.pl').forEach((b) => b.onclick = async () => { modal.innerHTML = ''; await firePower('sniff', { p_target: b.dataset.id }); });
+    return;
+  }
+  modal.innerHTML = '';
+  firePower(key);
+}
+function powersBox(isHost, g) {
+  if (g.mode !== 'quick') return '<p class="small">⚡ <b>Powers are on.</b> Every player can use each power once: Decoy and Vanish for ghosts, Radar scan and Sniff for hunters.</p>';
+  if (!isHost) return `<p class="pill rules-pill">Powers: <b>${g.powers_on ? 'on' : 'off'}</b></p>`;
+  return `<label class="toggle"><input type="checkbox" id="powersOn" ${g.powers_on ? 'checked' : ''}> <span><b>⚡ Powers</b> · Radar scan and Sniff for hunters, once each</span></label>`;
 }
 
 function openMenu() {
