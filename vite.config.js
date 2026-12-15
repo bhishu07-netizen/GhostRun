@@ -11,6 +11,8 @@ export default defineConfig(({ mode }) => {
   return {
     appType: 'mpa',
     build: {
+      // fonts stay separate files: inlined into the CSS they'd all download, even unused languages
+      assetsInlineLimit: (file) => (/\.woff2?$/.test(file) ? false : undefined),
       rollupOptions: {
         input: {
           main: resolve(__dirname, 'index.html'),

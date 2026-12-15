@@ -4,13 +4,11 @@ import '@fontsource/fredoka/700.css';
 import '@fontsource/kanit/900-italic.css';
 import './style.css';
 import { rpc, profile, session, auth, lastPos } from './api.js';
-import { createMap, avatarMarker, circle, DEFAULT_VIEW, localView } from './map.js';
-import { mountMapControls } from './mapControls.js';
-import { openCamera } from './camera.js';
+import { circle, DEFAULT_VIEW, localView } from './geo.js';
+import { map, loadMap, realMap, avatarMarker } from './lazyMap.js';
 import { registerWorker, alertState, turnOnAlerts, linkToGame } from './push.js';
 import { POWERS, SNIFF_LEVELS, powerBlocked, powersLeft } from './powers.js';
 import { setHeartbeat } from './heartbeat.js';
-import { playReplay, shareStoryCard } from './replay.js';
 import { setArrowTargets, setArrowPos, setArrowMapBearing, hideArrow } from './arrow.js';
 
 const AVATARS = [
@@ -40,9 +38,13 @@ function toast(msg, ms = 3500) {
 const buzz = (p) => { try { navigator.vibrate && navigator.vibrate(p); } catch { /* not supported */ } };
 
 const homeView = () => (lastPos.get() ? localView(lastPos.get()) : DEFAULT_VIEW);
-const map = createMap((m) => console.warn(m), homeView());
 map.setOrbit(true);
-const mapUI = mountMapControls(map, { getPos: () => myPos });
+// the map (and its buttons) load right after the first screen is up; see lazyMap.js
+let mapUI = null;
+const mapLoaded = () => loadMap((m) => console.warn(m), homeView()).then(({ controls }) => {
+  if (!mapUI) mapUI = controls.mountMapControls(realMap(), { getPos: () => myPos });
+  return mapUI;
+});
 map.on('rotate', () => setArrowMapBearing(map.getBearing()));
 
 // if location is already allowed, quietly open the map over the player's neighbourhood (never prompts)
@@ -68,7 +70,7 @@ function renderProfile() {
   const thisYear = new Date().getFullYear();
   screen.innerHTML = `
     <section class="card sheet">
-      <div class="brand big"><img src="/icons/icon-192.png" alt="" width="88" height="88"><h1 class="logo big">GHOSTRUN</h1></div>
+      <div class="brand big"><img src="/icons/logo-176.png" alt="" width="88" height="88"><h1 class="logo big">GHOSTRUN</h1></div>
       <p class="muted">${pendingJoin ? `You're invited to hunt <b>${esc(pendingJoin)}</b>. Pick who you'll be, and we'll take you to the lobby.` : 'Pick who you\'ll be on the map.'}</p>
       <label class="field"><span>Your name</span><input id="pName" maxlength="20" autocomplete="nickname" value="${esc(p.name || '')}" placeholder="Bhishu"></label>
       <div class="avatars" role="radiogroup" aria-label="Choose an avatar">
@@ -96,7 +98,7 @@ function renderProfile() {
     if (!year) return fail('Select the year you were born.');
     if (thisYear - year < 13) return fail('Sorry, Ghostrun is for players 13 and older.');
     profile.set({ name, avatar: chosen, year, ageOk: true });
-    mapUI.locate({ quiet: true }); // ask for location now, so the map opens on the player
+    mapLoaded().then((ui) => ui.locate({ quiet: true })); // ask for location now, so the map opens on the player
     if (pendingJoin) joinByCode(pendingJoin); else renderHome();
   };
 }
@@ -110,7 +112,7 @@ function renderHome() {
   screen.innerHTML = `
     <section class="card sheet">
       <div class="row between">
-        <div class="brand"><img src="/icons/icon-192.png" alt="" width="40" height="40"><h1 class="logo">GHOSTRUN</h1></div>
+        <div class="brand"><img src="/icons/logo-176.png" alt="" width="40" height="40"><h1 class="logo">GHOSTRUN</h1></div>
         <button class="chip me" id="hEdit"><img src="/a/${esc(p.avatar)}.png" alt=""><span>${esc(p.name)}</span></button>
       </div>
       <p class="muted">Real-life manhunt anywhere: your campus, your block, your park. Hide, hunt, don't get caught.</p>
@@ -165,7 +167,11 @@ let pollTimer = null, S = null, clockOffset = 0, photosSince = null;
 const photoCache = new Map(); // key player_id:seq -> data url
 const toldClaims = new Set(); // rejected catch claims we've already told the hunter about
 function stopPolling() { clearInterval(pollTimer); pollTimer = null; }
-function enterGame() { S = null; photoCache.clear(); photosSince = null; poll(); stopPolling(); pollTimer = setInterval(poll, 3000); }
+function enterGame() {
+  S = null; photoCache.clear(); photosSince = null; stopPolling();
+  // game screens draw on the map, so wait for it (it is usually loaded by now)
+  mapLoaded().then(() => { poll(); stopPolling(); pollTimer = setInterval(poll, 3000); });
+}
 const now = () => Date.now() + clockOffset;
 const ts = (iso) => (iso ? new Date(iso).getTime() : null);
 
@@ -388,7 +394,7 @@ let centered = false;
 function drawMe() {
   setArrowPos(myPos);
   if (!myPos || !S) return;
-  if (!meMarker) { meMarker = avatarMarker(map, { avatar: S.me.avatar, label: 'You', ring: RING[S.me.team], size: 46 }); meMarker.getElement().classList.add('me'); }
+  if (!meMarker) { meMarker = avatarMarker({ avatar: S.me.avatar, label: 'You', ring: RING[S.me.team], size: 46 }); meMarker.getElement().classList.add('me'); }
   meMarker.getElement().style.setProperty('--ring', RING[S.me.team]);
   meMarker.setLngLat(myPos).addTo(map);
   const src = map.getSource('acc');
@@ -433,7 +439,7 @@ const ZONE_SIZES = [250, 500, 1000, 2000, 5000];
 
 function setMarker(key, opts, lngLat, opacity = 1) {
   let m = markers.get(key);
-  if (!m) { m = avatarMarker(map, opts); markers.set(key, m); }
+  if (!m) { m = avatarMarker(opts); markers.set(key, m); }
   m.setLabel(opts.label); m.setLngLat(lngLat).addTo(map); m.setOpacity(opacity);
   return m;
 }
@@ -447,7 +453,12 @@ function clearGameMap() {
   stopGeo(); centered = false; myPos = null; lastFix = 0; geoStarted = 0; geoDenied = false;
 }
 
+// the camera and replay code load only when needed (the camera early for ghosts, so it opens fast)
+const loadCamera = () => import('./camera.js');
+const loadReplay = () => import('./replay.js');
+
 function renderLive() {
+  if (S.me.team === 'ghost') loadCamera().catch(() => {});
   screen.innerHTML = '';
   map.setOrbit(false);
   startGeo();
@@ -543,11 +554,14 @@ function renderLive() {
   if (me.team === 'ghost' && S.hint_due && !cameraOpen) {
     cameraOpen = true; buzz([200, 80, 200]);
     const seq = S.hint_due.seq;
-    cam = openCamera(modal, {
-      deadline: ts(S.hint_due.deadline) - clockOffset,
-      onPhoto: (photo) => rpc('upload_hint', { ...auth(), p_seq: seq, p_photo: photo }).then(() => toast('Hint sent. Now move!')),
-      onClose: () => { cameraOpen = false; cam = null; },
-    });
+    const deadline = ts(S.hint_due.deadline) - clockOffset;
+    loadCamera().then(({ openCamera }) => {
+      cam = openCamera(modal, {
+        deadline,
+        onPhoto: (photo) => rpc('upload_hint', { ...auth(), p_seq: seq, p_photo: photo }).then(() => toast('Hint sent. Now move!')),
+        onClose: () => { cameraOpen = false; cam = null; },
+      });
+    }).catch(() => { cameraOpen = false; toast('Could not open the camera. Check your connection.'); });
   }
   if (me.team === 'ghost' && S.catch_request && !cameraOpen && !modal.querySelector('.confirm')) {
     const h = playerById(S.catch_request.hunter_id);
@@ -861,14 +875,15 @@ function renderResults() {
     e.target.disabled = true;
     try {
       const data = await getReplay();
+      const { playReplay } = await loadReplay();
       screen.hidden = true; map.setOrbit(false);
-      playReplay({ map, data, onClose: () => { screen.hidden = false; map.setOrbit(true); map.flyTo(homeView()); } });
+      playReplay({ map: realMap(), data, onClose: () => { screen.hidden = false; map.setOrbit(true); map.flyTo(homeView()); } });
     } catch (x) { er.textContent = x.message; er.hidden = false; }
     e.target.disabled = false;
   };
   screen.querySelector('#rStory').onclick = async (e) => {
     e.target.disabled = true;
-    try { const how = await shareStoryCard(await getReplay(), S.me.id); if (how === 'downloaded') toast('Story card saved. Post it to your story!'); }
+    try { const { shareStoryCard } = await loadReplay(); const how = await shareStoryCard(await getReplay(), S.me.id); if (how === 'downloaded') toast('Story card saved. Post it to your story!'); }
     catch (x) { er.textContent = x.message; er.hidden = false; }
     e.target.disabled = false;
   };
@@ -892,3 +907,5 @@ if (!profile.get()) renderProfile();
 else if (session.get()) { pendingJoin = null; enterGame(); }
 else if (pendingJoin) joinByCode(pendingJoin);
 else renderHome();
+// first screen is up: now fetch the map code without holding anything up
+(window.requestIdleCallback ? (f) => requestIdleCallback(f, { timeout: 1200 }) : (f) => setTimeout(f, 1))(() => { mapLoaded().catch(() => toast('The map could not load. Check your connection and reload.')); });
