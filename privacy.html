@@ -35,6 +35,7 @@
         <li><b>Powers you use.</b> Which power you used and when. For a Decoy, the spot you picked on the map; for a Sniff, which ghost you sniffed.</li>
         <li><b>Play zone, if the host sets one.</b> The host's position when they draw the zone becomes its centre. Everyone in that game sees the zone on their map.</li>
         <li><b>Photo hints.</b> When you're a ghost and a ping asks for a hint, you take one photo of the place around you. It is sent only when you tap "Send hint".</li>
+        <li><b>Stickers you send.</b> Which of the six stickers you sent and when. There's no text chat, so nothing you type is sent.</li>
         <li><b>Game data.</b> Your team, the catches you make or confirm, when you were last connected, and the game's code, mode and timers.</li>
         <li><b>A notification address, only if you turn on alerts.</b> Your browser gives us an address at its push service (Apple, Google or Mozilla) so we can send game alerts, like "Ping in 1 minute". It can only be used to send notifications to this browser.</li>
         <li><b>An age check.</b> You choose your birth year on your phone. The year stays on your phone, and our server only learns that you said you're 13 or older.</li>
@@ -47,6 +48,8 @@
         <li><b>Your teammates</b> see your live position on the map.</li>
         <li><b>Powers:</b> everyone in the game is told a power was used, never who used it. A hunter's Radar scan shows the hunters a rough circle (about 250 m) around each ghost, never the exact spot. A Sniff tells one hunter only "hot" or "cold" for 30 seconds, never a distance. A Decoy shows the hunters the spot the ghost picked instead of their real one.</li>
         <li><b>Heartbeat:</b> our server compares hunters' and ghosts' locations to tell a ghost's phone only how close the nearest hunter is (within 50 m, or within 20 m). If the host turns on hunter sense, hunters are told only that some ghost is within 50 m. Nobody is sent anyone else's location, name or distance for this.</li>
+        <li><b>Watchers (spectators):</b> a friend who joins after the game started, or a caught hunter who chooses to sit out, can watch the game. Watchers see where each hunter and ghost was <b>2 minutes ago</b>, never their live position, and never ping snapshots, photo hints or powers. A watcher's own location is not sent to us or stored. A game can have at most 8 watchers.</li>
+        <li><b>Stickers:</b> while a game runs, your sticker is shown only to your own team (or only to other watchers, if you're watching). In the lobby and after the game, everyone in that game sees it, with your name and avatar.</li>
         <li><b>Match replay:</b> after the game ends, the players of that game (and nobody else) can watch everyone's path from that game played back on a map. A player who leaves a game before it ends is removed from the replay.</li>
         <li><b>Story card:</b> if you tap "Share story card", your phone makes a picture with names, avatars and game stats (like "survived 47 min" or "3 catches"). It never shows a path or a place. It's only shared if you choose to post or send it.</li>
         <li><b>Arrow:</b> hunters get an arrow to the spot where each ghost was at their last ping. It works on the hunter's phone from the ping they already have, and it never follows a ghost's live position. If you allow the compass, its direction is used only on your phone and is never sent to us.</li>
@@ -59,6 +62,7 @@
       <ul>
         <li><b>Live locations, photo hints and notification addresses</b> are deleted as soon as the game ends. The record of where ghosts were at each ping is wiped at the same time.</li>
         <li><b>Paths for the match replay</b> are deleted 24 hours after they were recorded, and straight away if you leave a game before it ends.</li>
+        <li><b>Stickers</b> are shown for 2 minutes and deleted with the rest of the game 24 hours after it was created.</li>
         <li><b>Alerts</b> are deleted from our server as soon as they're sent.</li>
         <li><b>If you leave a game</b>, your player record is deleted right away.</li>
         <li><b>Everything else about a game</b> (names, teams, catches, the play zone, the replay) is deleted automatically 24 hours after the game was created.</li>

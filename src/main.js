@@ -10,6 +10,7 @@ import { registerWorker, alertState, turnOnAlerts, linkToGame } from './push.js'
 import { POWERS, SNIFF_LEVELS, powerBlocked, powersLeft } from './powers.js';
 import { setHeartbeat } from './heartbeat.js';
 import { setArrowTargets, setArrowPos, setArrowMapBearing, hideArrow } from './arrow.js';
+import { showStickers, resetStickers, openStickerSheet, closeStickerSheet } from './stickers.js';
 
 const AVATARS = [
   ['hunter', 'The Hunter'], ['ghost', 'The Ghost'], ['runner', 'The Runner'], ['spotter', 'The Spotter'],
@@ -21,7 +22,7 @@ const MODES = {
   hour: { label: '1 hour', sub: 'pings + photo hints' },
   endless: { label: 'Endless', sub: 'until everyone is caught' },
 };
-const RING = { hunter: '#EC4899', ghost: '#818CF8' };
+const RING = { hunter: '#EC4899', ghost: '#818CF8', spectator: '#94A3B8' };
 
 const screen = document.getElementById('screen');
 const hud = document.getElementById('hud');
@@ -159,8 +160,39 @@ async function joinByCode(code, fail = (m) => { renderHome(); toast(m, 6000); })
     const r = await rpc('join_game', { p_code: code, p_name: p.name, p_avatar: p.avatar, p_age_ok: !!p.ageOk });
     session.set(r); enterGame();
     return true;
-  } catch (x) { fail(x.message); return false; }
+  } catch (x) {
+    if (/already started/i.test(x.message)) { offerWatch(code); return false; }
+    fail(x.message); return false;
+  }
 }
+
+// too late to play: watch the hunt instead (positions shown 2 minutes late)
+function offerWatch(code) {
+  if (!screen.querySelector('#hJoin')) renderHome();
+  modal.innerHTML = `<div class="sheet-modal card" role="dialog" aria-modal="true" aria-label="Watch this hunt">
+    <img class="sticker" src="/e/isee.png" alt="">
+    <h2>This hunt has already started</h2>
+    <p class="muted">You can still watch it live. You'll see where everyone was 2 minutes ago, and you can cheer with stickers.</p>
+    <button class="btn primary" id="wWatch">Watch the hunt</button>
+    <button class="btn soft" id="wCancel">Not now</button>
+    <p class="err" id="wErr" hidden></p></div>`;
+  modal.querySelector('#wCancel').onclick = () => { modal.innerHTML = ''; };
+  modal.querySelector('#wWatch').onclick = async (e) => {
+    e.target.disabled = true;
+    const p = profile.get();
+    try {
+      const r = await rpc('watch_game', { p_code: code, p_name: p.name, p_avatar: p.avatar, p_age_ok: !!p.ageOk });
+      modal.innerHTML = ''; session.set(r); enterGame();
+    } catch (x) { const er = modal.querySelector('#wErr'); er.textContent = x.message; er.hidden = false; e.target.disabled = false; }
+  };
+}
+
+function sendSticker(name) { return rpc('send_sticker', { ...auth(), p_sticker: name }); }
+function stickerHint() {
+  if (!S || S.game.status !== 'live') return 'Everyone in the game sees it.';
+  return S.me.team === 'spectator' ? 'Only other watchers see it.' : S.me.team === 'hunter' ? 'Only your hunters see it.' : 'Only your ghosts see it.';
+}
+function openStickers() { openStickerSheet(sendSticker, stickerHint()); }
 
 // ------------------------------------------------------------------ polling
 let pollTimer = null, S = null, clockOffset = 0, photosSince = null;
@@ -168,7 +200,7 @@ const photoCache = new Map(); // key player_id:seq -> data url
 const toldClaims = new Set(); // rejected catch claims we've already told the hunter about
 function stopPolling() { clearInterval(pollTimer); pollTimer = null; }
 function enterGame() {
-  S = null; photoCache.clear(); photosSince = null; stopPolling();
+  S = null; photoCache.clear(); photosSince = null; stopPolling(); resetStickers();
   // game screens draw on the map, so wait for it (it is usually loaded by now)
   mapLoaded().then(() => { poll(); stopPolling(); pollTimer = setInterval(poll, 3000); });
 }
@@ -189,6 +221,7 @@ async function poll() {
     const prev = S; S = st;
     if (st.game.status !== 'ended') linkToGame().catch(() => { /* alerts are a bonus */ });
     detectEvents(prev, st);
+    showStickers(st.stickers, st.players, st.me.id);
     setHeartbeat(st.game.status === 'live' && st.me.team === 'ghost' ? st.heartbeat : 0);
     if (st.game.status === 'lobby') renderLobby();
     else if (st.game.status === 'live') renderLive();
@@ -221,7 +254,7 @@ function leaveGame() {
   const s = session.get();
   if (s) rpc('leave_game', { p_player: s.player_id, p_secret: s.secret }).catch(() => {});
   if (cam) cam.close();
-  session.clear(); stopPolling(); setHeartbeat(0); clearGameMap(); modal.innerHTML = ''; renderHome();
+  session.clear(); stopPolling(); setHeartbeat(0); resetStickers(); clearGameMap(); modal.innerHTML = ''; renderHome();
 }
 
 // catches, team switches, pings: the moments everyone should feel
@@ -235,7 +268,7 @@ function detectEvents(prev, st) {
   const before = new Set(prev.players.filter((p) => p.caught).map((p) => p.id));
   st.players.filter((p) => p.caught && !before.has(p.id)).forEach((p) => {
     const by = st.players.find((x) => x.id === p.caught_by);
-    caughtSplash(p.id === st.me.id ? 'You got caught! You hunt now.' : `${by ? by.name : 'A hunter'} got ${p.name}`,
+    caughtSplash(p.id === st.me.id ? 'You got caught! You hunt now. Or sit out and watch from the menu.' : `${by ? by.name : 'A hunter'} got ${p.name}`,
       st.players.filter((x) => x.team === 'ghost').length);
   });
   (st.my_claims || []).forEach((c) => {
@@ -262,7 +295,7 @@ function detectEvents(prev, st) {
     const gone = newest ? newest.snapshot.filter((s) => s.vanished).length : 0;
     if (gone) { setTimeout(() => toast(gone === 1 ? 'A ghost vanished from this ping!' : `${gone} ghosts vanished from this ping!`), 1800); }
     buzz([60, 40, 60]);
-    toast(st.me.team === 'hunter' ? 'Ping! Ghost positions updated.' : 'Ping! Hunters just saw where you are. Move!');
+    toast(st.me.team === 'hunter' ? 'Ping! Ghost positions updated.' : st.me.team === 'spectator' ? 'Ping! Hunters just got the ghost positions.' : 'Ping! Hunters just saw where you are. Move!');
   }
   if (prev.game.zone && st.game.zone && st.game.zone.r < prev.game.zone.r) {
     buzz([120, 60, 120]);
@@ -295,6 +328,7 @@ function renderLobby() {
         <span class="logo small">LOBBY</span>
         <span class="chip ghosty">${n}/12</span>
       </div>
+      <button class="chip stick" id="lStick">💬 Stickers</button>
       <div class="codebox">
         <span class="muted small">Share this code</span>
         <b>${esc(g.code)}</b>
@@ -335,6 +369,7 @@ function renderLobby() {
   if (hs) hs.onchange = async () => { try { await rpc('set_hunter_sense', { ...auth(), p_on: hs.checked }); poll(); } catch (x) { err.textContent = x.message; err.hidden = false; } };
   showLobbyZone(g.zone);
   screen.querySelector('#lLeave').onclick = leaveGame;
+  screen.querySelector('#lStick').onclick = openStickers;
   screen.querySelector('#lShare').onclick = async () => {
     const url = `${location.origin}/?join=${g.code}`;
     const text = `Join my Ghostrun hunt! Tap to join, or use code ${g.code}.`;
@@ -461,8 +496,11 @@ function renderLive() {
   if (S.me.team === 'ghost') loadCamera().catch(() => {});
   screen.innerHTML = '';
   map.setOrbit(false);
-  startGeo();
   const g = S.game, me = S.me, t = now();
+  const watching = me.team === 'spectator';
+  // watchers share no location: stop GPS and drop the 'you' dot
+  if (watching) { stopGeo(); myPos = null; if (meMarker) { meMarker.remove(); meMarker = null; } setGeo('acc', []); hideArrow(); }
+  else startGeo();
   const ghostsLeft = S.players.filter((p) => p.team === 'ghost').length;
   const headLeft = (ts(g.hunt_starts_at) - t) / 1000;
   const endLeft = g.ends_at ? (ts(g.ends_at) - t) / 1000 : null;
@@ -485,15 +523,16 @@ function renderLive() {
   hud.className = 'hud ' + me.team;
   hud.innerHTML = `
     <div class="hud-top">
-      <span class="role">${me.team === 'hunter' ? 'HUNTER' : 'GHOST'}</span>
+      <span class="role">${watching ? 'WATCHING' : me.team === 'hunter' ? 'HUNTER' : 'GHOST'}</span>
       <span class="clock" data-t="${endLeft !== null ? 'end' : 'up'}">${endLeft !== null ? fmt(endLeft) + ' left' : fmt((t - ts(g.started_at)) / 1000)}</span>
     </div>
     <div class="hud-strip">
       <span><b>${ghostsLeft}</b> ghost${ghostsLeft === 1 ? '' : 's'} left</span>
       ${pingLeft !== null ? `<span>Next ping <b data-t="ping">${fmt(pingLeft)}</b> · every ${g.interval_min}m</span>` : `<span>${MODES[g.mode].label} mode</span>`}
     </div>
-    ${zoneBanner}
-    ${headLeft > 0 ? `<div class="banner">${me.team === 'hunter' ? `Ghosts are hiding. You can hunt in <b data-t="head">${fmt(headLeft)}</b>` : `Run and hide! Hunters start in <b data-t="head">${fmt(headLeft)}</b>`}</div>` : ''}
+    ${watching ? '' : zoneBanner}
+    ${watching ? '<div class="banner soft" id="watchBanner">👀 You see where everyone was <b>2 minutes ago</b>.</div>' : ''}
+    ${headLeft > 0 && !watching ? `<div class="banner">${me.team === 'hunter' ? `Ghosts are hiding. You can hunt in <b data-t="head">${fmt(headLeft)}</b>` : `Run and hide! Hunters start in <b data-t="head">${fmt(headLeft)}</b>`}</div>` : ''}
     ${me.team === 'ghost' && geoStarted && (geoDenied || (Date.now() - geoStarted > 20000 && Date.now() - lastFix > 60000))
       ? '<div class="banner warn">Your location is off. Hunters can see that you have no GPS. Turn location on to play fair.</div>' : ''}
     ${noGps.length ? `<div class="banner warn">No GPS from ${noGps.map((x) => `<b>${esc(x.p.name)}</b> (${x.age_s == null ? 'no signal yet' : 'last ' + fmt(x.age_s) + ' ago'})`).join(', ')}. Pings can't show them.</div>` : ''}
@@ -504,7 +543,8 @@ function renderLive() {
     ${me.team === 'ghost' && S.last_seen ? `<div class="banner soft">Hunters last saw you ${fmt((t - ts(S.last_seen.at)) / 1000)} ago</div>` : ''}
     <div class="hud-actions">
       ${me.team === 'hunter' ? '<button class="btn hot" id="gCatch">I caught someone</button><button class="btn soft slim" id="gHints">Hints</button>' : ''}
-      ${g.powers_on ? `<button class="btn soft slim" id="gPowers">⚡ Powers${powersLeft(S, t) ? ` <b class="count">${powersLeft(S, t)}</b>` : ''}</button>` : ''}
+      ${g.powers_on && !watching ? `<button class="btn soft slim" id="gPowers">⚡ Powers${powersLeft(S, t) ? ` <b class="count">${powersLeft(S, t)}</b>` : ''}</button>` : ''}
+      <button class="btn soft slim" id="gStick" aria-label="Stickers">💬</button>
       <button class="btn soft slim" id="gMenu" aria-label="Game menu">Menu</button>
     </div>`;
   const powBtn = hud.querySelector('#gPowers');
@@ -516,10 +556,11 @@ function renderLive() {
   const hintsBtn = hud.querySelector('#gHints');
   if (hintsBtn) hintsBtn.onclick = openHints;
   hud.querySelector('#gMenu').onclick = openMenu;
+  hud.querySelector('#gStick').onclick = openStickers;
 
   // ----- markers
   const seen = new Set();
-  S.teammates.forEach((tm) => {
+  (S.teammates || []).forEach((tm) => {
     const p = playerById(tm.id); if (!p) return;
     setMarker('t:' + tm.id, { avatar: p.avatar, label: p.name, ring: RING[p.team] }, [tm.lng, tm.lat]);
     seen.add('t:' + tm.id);
@@ -543,12 +584,26 @@ function renderLive() {
       });
     });
     setArrowTargets(arrowTo);
+  } else if (watching) {
+    (S.spectate || []).forEach((sp) => {
+      const p = playerById(sp.id); if (!p || (p.team !== 'hunter' && p.team !== 'ghost')) return;
+      const mins = Math.max(2, Math.round((t - ts(sp.at)) / 60000));
+      setMarker('w:' + sp.id, { avatar: p.avatar, label: `${p.name} · ${mins}m ago`, ring: RING[p.team] }, [sp.lng, sp.lat], 0.85);
+      seen.add('w:' + sp.id);
+    });
+    // first look: frame the play zone, or the middle of everyone's old spots
+    const pts = (S.spectate || []).map((sp) => [sp.lng, sp.lat]);
+    if (!centered && (g.zone || pts.length)) {
+      centered = true;
+      const c = g.zone ? [g.zone.lng, g.zone.lat] : [pts.reduce((a, p) => a + p[0], 0) / pts.length, pts.reduce((a, p) => a + p[1], 0) / pts.length];
+      map.flyTo({ center: c, zoom: g.zone ? Math.max(12.5, 16.8 - Math.log2(g.zone.r / 100)) : 15.8, pitch: 30, duration: 1500 });
+    }
   } else if (S.last_seen) {
     setMarker('ls', { avatar: me.avatar, label: 'Last seen', ring: RING.ghost, echo: true }, [S.last_seen.lng, S.last_seen.lat], 0.6);
     seen.add('ls');
   }
   markers.forEach((m, k) => { if (!seen.has(k)) { m.remove(); markers.delete(k); } });
-  drawMe();
+  if (!watching) drawMe();
 
   // ----- ghost duties: photo hint + catch confirmation
   if (me.team === 'ghost' && S.hint_due && !cameraOpen) {
@@ -699,16 +754,23 @@ function senseBox(isHost, g) {
 
 function openMenu() {
   const isHost = S.game.host_id === S.me.id;
+  const mine = playerById(S.me.id) || {};
+  const canSitOut = S.game.status === 'live' && S.me.team === 'hunter' && mine.caught
+    && S.players.some((p) => p.team === 'hunter' && p.id !== S.me.id);
   modal.innerHTML = `<div class="sheet-modal card" role="dialog" aria-modal="true" aria-label="Game menu">
     <h2>Game ${esc(S.game.code)}</h2>
     ${alertsBox()}
-    <button class="btn soft" id="mCenter">Center on me</button>
+    ${S.me.team === 'spectator' ? '' : '<button class="btn soft" id="mCenter">Center on me</button>'}
+    ${canSitOut ? '<button class="btn soft" id="mSit">Sit out and watch</button><p class="muted small">You stop hunting and your location is no longer shared. You watch with a 2 minute delay.</p>' : ''}
     ${isHost ? '<button class="btn soft" id="mEnd">End game for everyone</button>' : ''}
     <button class="btn soft" id="mLeave">Leave game</button>
     <button class="btn primary" id="mClose">Back to the hunt</button></div>`;
   modal.querySelector('#mClose').onclick = () => { modal.innerHTML = ''; };
   wireAlerts(modal);
-  modal.querySelector('#mCenter').onclick = () => { modal.innerHTML = ''; if (myPos) map.flyTo({ center: myPos, zoom: 17.2 }); else toast('Waiting for your GPS…'); };
+  const sit = modal.querySelector('#mSit');
+  if (sit) sit.onclick = async () => { modal.innerHTML = ''; try { await rpc('sit_out', auth()); toast('You are watching now.'); poll(); } catch (x) { toast(x.message); } };
+  const ctr = modal.querySelector('#mCenter');
+  if (ctr) ctr.onclick = () => { modal.innerHTML = ''; if (myPos) map.flyTo({ center: myPos, zoom: 17.2 }); else toast('Waiting for your GPS…'); };
   modal.querySelector('#mLeave').onclick = leaveGame;
   const end = modal.querySelector('#mEnd');
   if (end) end.onclick = async () => { modal.innerHTML = ''; await rpc('end_game', auth()).catch((x) => toast(x.message)); poll(); };
@@ -852,6 +914,7 @@ function renderResults() {
       <div class="replay-actions">
         <button class="btn soft" id="rReplay">▶ Watch replay</button>
         <button class="btn soft" id="rStory">📸 Share story card</button>
+        <button class="btn soft" id="rStick">💬 Stickers</button>
       </div>
       <button class="btn primary" id="rMatch"></button>
       <button class="btn soft" id="rHome">Back home</button>
@@ -863,7 +926,8 @@ function renderResults() {
     try { const r = await rpc('rematch', auth()); resultsFor = null; session.set(r); enterGame(); }
     catch (x) { const er = screen.querySelector('#rErr'); er.textContent = x.message; er.hidden = false; e.target.disabled = false; }
   };
-  screen.querySelector('#rHome').onclick = () => { resultsFor = null; stopPolling(); session.clear(); renderHome(); };
+  screen.querySelector('#rHome').onclick = () => { resultsFor = null; stopPolling(); session.clear(); resetStickers(); renderHome(); };
+  screen.querySelector('#rStick').onclick = openStickers;
   const er = screen.querySelector('#rErr');
   const getReplay = async () => {
     if (replayData && replayData.for === g.id) return replayData.data;

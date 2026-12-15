@@ -40,10 +40,13 @@ function tick(g) {
 const api = {
   create_game(a) { if (!a.p_age_ok) throw err('13+'); const id = 'g' + seq++; const code = Object.keys(games).length ? Math.random().toString(36).slice(2, 6).toUpperCase().replace(/[^A-Z0-9]/g, 'X').padEnd(4, 'Z') : 'K7QX'; const g = games[id] = { id, code, mode: a.p_mode, status: 'lobby', catches: 0, ping_seq: 0, pings: [], hints: [], locs: {}, catchesList: [] }; const r = newPlayer(g, a.p_name, a.p_avatar, 'hunter'); g.host_id = r.player_id; return r; },
   join_game(a) { const g = Object.values(games).find((x) => x.code === a.p_code); if (!g) throw err('No game with that code.'); if (g.status !== 'lobby') throw err('That game already started.'); return newPlayer(g, a.p_name, a.p_avatar, 'ghost'); },
+  watch_game(a) { const g = Object.values(games).find((x) => x.code === a.p_code); if (!g) throw err('No game with that code.'); if (g.status === 'lobby') throw err('That game has not started. Join it instead.'); if (g.status !== 'live') throw err('That game has ended.'); if (gp(g).filter((p) => p.team === 'spectator').length >= 8) throw err('That game already has 8 spectators.'); return newPlayer(g, a.p_name, a.p_avatar, 'spectator'); },
+  sit_out(a) { const me = auth(a); const g = games[me.game]; if (g.status !== 'live') throw err('The game is not running.'); if (me.team !== 'hunter' || me.alive) throw err('Only caught players can sit out.'); if (!gp(g).some((p) => p.team === 'hunter' && p.id !== me.id)) throw err('You are the last hunter. Keep hunting!'); me.team = 'spectator'; delete g.locs[me.id]; },
+  send_sticker(a) { const me = auth(a); const g = games[me.game]; if (!['isee', 'run', 'gg', 'out', 'hiding', 'timesup'].includes(a.p_sticker)) throw err('Unknown sticker.'); g.stickers = g.stickers || []; const mine = g.stickers.filter((x) => x.player_id === me.id); if (mine.some((x) => Date.now() - x.t < 3000)) throw err('Slow down a little.'); if (mine.filter((x) => Date.now() - x.t < 60000).length >= 10) throw err('That is a lot of stickers. Wait a minute.'); g.stickers.push({ id: seq++, player_id: me.id, sticker: a.p_sticker, channel: g.status === 'live' ? me.team : 'all', t: Date.now(), at: nowIso() }); },
   set_team(a) { const me = auth(a); players[a.p_target].team = a.p_team; },
   set_mode(a) { const me = auth(a); games[me.game].mode = a.p_mode; },
   start_game(a) { const me = auth(a); const g = games[me.game]; g.zone_start = g.zone ? g.zone.r : null; const ps = gp(g); if (!ps.some((p) => p.team === 'hunter') || !ps.some((p) => p.team === 'ghost')) throw err('You need at least 1 hunter and 1 ghost.'); Object.assign(g, { status: 'live', start_players: ps.length, started_at: nowIso(), hunt_starts_at: new Date(Date.now() + (g.mode === 'quick' ? 1 : ((g.rules || {}).head || 5)) * 60000).toISOString(), ends_at: g.mode === 'hour' ? new Date(Date.now() + ((g.rules || {}).len || 60) * 60000).toISOString() : null }); g.next_ping_at = g.mode !== 'quick' ? new Date(Date.now() + interval(g) * 60000).toISOString() : null; },
-  update_location(a) { const me = auth(a); const g = games[me.game]; if (g.status === 'live') { g.locs[me.id] = { lat: a.p_lat, lng: a.p_lng, acc: a.p_acc, at: nowIso() }; (g.tracks = g.tracks || []).push({ player: me.id, at: Date.now(), lat: a.p_lat, lng: a.p_lng }); } },
+  update_location(a) { const me = auth(a); const g = games[me.game]; if (g.status === 'live' && me.team !== 'spectator') { g.locs[me.id] = { lat: a.p_lat, lng: a.p_lng, acc: a.p_acc, at: nowIso() }; (g.tracks = g.tracks || []).push({ player: me.id, at: Date.now(), lat: a.p_lat, lng: a.p_lng }); } },
   get_replay(a) { const me = auth(a); const g = games[me.game]; if (g.status !== 'ended') throw err('The replay is ready when the game ends.'); const st = +new Date(g.started_at);
     return { started_at: g.started_at, hunt_starts_at: g.hunt_starts_at, ended_at: g.ended_at, winner: g.winner, mode: g.mode, players: gp(g).map((p) => ({ id: p.id, name: p.name, avatar: p.avatar, start_team: p.caught_at ? 'ghost' : p.team, caught_at: p.caught_at || null, caught_by: p.caught_by || null, catches: gp(g).filter((q) => q.caught_by === p.id).length, path: (g.tracks || []).filter((t) => t.player === p.id).map((t) => [Math.round((t.at - st) / 1000), t.lat, t.lng]) })) }; },
   report_catch(a) { const me = auth(a); const g = games[me.game]; if (Date.now() < +new Date(g.hunt_starts_at)) throw err('Hold on, ghosts still have their head start.'); g.catchesList.push({ id: catchId++, hunter: me.id, ghost: a.p_ghost, status: 'pending', at: Date.now() }); },
@@ -80,7 +83,9 @@ const api = {
       my_powers: (g.used || []).filter((u) => u.player === me.id).map((u) => u.power),
       me: { id: me.id, name: me.name, avatar: me.avatar, team: me.team, out_since: me.out_since || null },
       players: gp(g).map((p) => ({ id: p.id, name: p.name, avatar: p.avatar, team: p.team, caught: !p.alive, caught_by: p.caught_by || null, online: true })),
-      teammates: gp(g).filter((p) => p.team === me.team && p.id !== me.id && g.locs[p.id]).map((p) => ({ id: p.id, ...g.locs[p.id] })) };
+      teammates: gp(g).filter((p) => p.team === me.team && p.id !== me.id && g.locs[p.id]).map((p) => ({ id: p.id, ...g.locs[p.id] })),
+      stickers: (g.stickers || []).filter((x) => Date.now() - x.t < 120000 && x.channel === (g.status === 'live' ? me.team : 'all')).slice(-20).map((x) => ({ id: x.id, player_id: x.player_id, sticker: x.sticker, at: x.at })) };
+    if (me.team === 'spectator') { res.spectate = g.status !== 'live' ? [] : gp(g).filter((p) => p.team === 'hunter' || p.team === 'ghost').map((p) => (g.tracks || []).filter((t) => t.player === p.id && Date.now() - t.at >= 120000).pop()).filter(Boolean).map((t) => ({ id: t.player, lat: t.lat, lng: t.lng, at: new Date(t.at).toISOString() })); return res; }
     if (me.team === 'hunter') Object.assign(res, { pings: g.pings.slice(0, 6), photos: g.hints.filter((h) => h.photo && (!a.p_photos_since || h.uploaded_at > a.p_photos_since)).map((h) => ({ player_id: h.player, seq: h.seq, photo: h.photo, uploaded_at: h.uploaded_at })), my_claims: g.catchesList.filter((c) => c.hunter === me.id).map((c) => ({ id: c.id, ghost_id: c.ghost, status: c.status })),
       someone_near: !!g.hunter_sense && g.status === 'live' && buzzLevel(g, me, 'ghost') > 0,
       sniff: (() => { const u = (g.used || []).find((x) => x.power === 'sniff' && x.player === me.id && Date.now() - +new Date(x.at) < 30000); return u ? { target: u.target, level: 'hot', until: new Date(+new Date(u.at) + 30000).toISOString() } : null; })(),
@@ -172,6 +177,19 @@ const results = []; const check = (name, ok, extra = '') => { results.push(`${ok
   check('host lobby lists all 3 players', (await host.$$('.pl')).length === 3);
   check('lobby shows ping ladder for endless', await host.isVisible('.ladder'));
   check('ghost sees waiting text', await ghost.isVisible('.waiting'));
+  // sticker chat in the lobby: everyone sees it, no text box anywhere
+  await ghost.click('#lStick'); await ghost.waitForSelector('.sticker-sheet');
+  check('sticker picker has the 6 stickers and no text input', (await ghost.$$('.st-btn')).length === 6 && !(await ghost.$('.sticker-sheet input, .sticker-sheet textarea')));
+  await ghost.screenshot({ path: OUT + '/02c-sticker-picker.png' });
+  await ghost.click('.st-btn[data-st="run"]'); await sleep(200);
+  check('picker closes after sending', !(await ghost.$('.sticker-sheet')));
+  await host.waitForSelector('.sticker-bubble[data-sticker="run"]', { timeout: 5000 }).catch(() => {});
+  check('host sees the lobby sticker with who sent it', /Riya/.test((await host.textContent('.sticker-bubble[data-sticker="run"]').catch(() => '')) || ''));
+  await host.screenshot({ path: OUT + '/02d-sticker-bubble.png' });
+  await sleep(3200); await ghost.click('#lStick'); await ghost.click('.st-btn[data-st="gg"]'); await ghost.waitForSelector('.sticker-sheet', { state: 'detached' });
+  await ghost.click('#lStick'); await ghost.click('.st-btn[data-st="out"]'); await ghost.waitForSelector('#stErr:not([hidden])', { timeout: 3000 }).catch(() => {});
+  check('stickers are rate limited', /Slow down/.test(await ghost.textContent('#stErr')));
+  await ghost.click('#stClose');
   // alerts: offered in the lobby, one tap links this phone to the game
   check('service worker registered', await host.evaluate(() => navigator.serviceWorker.getRegistration().then((r) => !!r)));
   check('lobby offers Turn on alerts', await ghost.isVisible('#alertsOn'));
@@ -336,6 +354,31 @@ const results = []; const check = (name, ok, extra = '') => { results.push(`${ok
   check('GPS-off ghost still gets the photo-hint camera', await dark.isVisible('.cam'));
   await dark.setInputFiles('#camPick', { name: 'b.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64') });
   await dark.waitForSelector('#camSend:not([hidden])'); await dark.click('#camSend'); await sleep(400);
+  // a late friend can't join a running game but can watch it, 2 minutes behind
+  const watcher = await mk(30.7705, 76.5765);
+  await watcher.goto(URL); await watcher.fill('#pName', 'Dev'); await watcher.click('[data-av="scout"]'); await watcher.selectOption('#pYear', '2003'); await watcher.click('#pGo');
+  await watcher.fill('#hCode', 'K7QX'); await watcher.click('#hJoin');
+  await watcher.waitForSelector('#wWatch', { timeout: 5000 }).catch(() => {});
+  check('joining a running game offers Watch instead', await watcher.isVisible('#wWatch'));
+  const gw = Object.values(games)[0];
+  const hostId = gp(gw).find((x) => x.name === 'Bhishu').id;
+  gw.tracks.push({ player: riyaId, at: Date.now() - 180000, lat: 30.7650, lng: 76.5700 }, { player: hostId, at: Date.now() - 150000, lat: 30.7660, lng: 76.5710 });
+  await watcher.click('#wWatch'); await watcher.waitForSelector('.hud .role', { timeout: 8000 }).catch(() => {}); await sleep(3500);
+  check('watcher sees WATCHING and the 2-minute note', /WATCHING/.test(await watcher.textContent('.hud .role')) && /2 minutes ago/.test(await watcher.textContent('.hud')));
+  check('watcher can not catch, use powers or get an arrow', !(await watcher.$('#gCatch')) && !(await watcher.$('#gPowers')) && !(await watcher.isVisible('.arrow')));
+  const wl = await watcher.$$eval('.mk', (els) => els.map((e) => e.textContent));
+  check('watcher sees hunter and ghost at their old spots only', wl.some((x) => /Riya · [23]m ago/.test(x)) && wl.some((x) => /Bhishu/.test(x)) && !wl.some((x) => /^You/.test(x)), wl.join(' | '));
+  const watcherId = gp(gw).find((x) => x.name === 'Dev').id;
+  check("watcher's location is never stored", !gw.locs[watcherId] && !(gw.tracks || []).some((t) => t.player === watcherId));
+  await watcher.screenshot({ path: OUT + '/05e-watcher.png' });
+  // team-only stickers while live: a ghost's sticker reaches ghosts, not hunters or watchers
+  await sleep(3200);
+  await ghost.click('#gStick'); await ghost.click('.st-btn[data-st="hiding"]'); await sleep(3600);
+  check('ghost sticker reaches the other ghost', !!(await dark.$('.sticker-bubble[data-sticker="hiding"]')));
+  check('hunters and watchers do not see ghost stickers', !(await host.$('.sticker-bubble[data-sticker="hiding"]')) && !(await watcher.$('.sticker-bubble[data-sticker="hiding"]')));
+  await host.click('#gMenu');
+  check('an uncaught hunter has no Sit out button', !(await host.$('#mSit')));
+  await host.click('#mClose');
   await dark.click('#gMenu'); await dark.click('#mLeave'); await sleep(300);
   // catch, ghost rejects
   await host.click('#gCatch'); await host.click('.picklist .pl'); await sleep(3800);
@@ -349,6 +392,8 @@ const results = []; const check = (name, ok, extra = '') => { results.push(`${ok
   check('host results: HUNTERS WIN', /HUNTERS WIN/.test(await host.textContent('#screen')));
   check('ghost results: HUNTERS WIN', /HUNTERS WIN/.test(await ghost.textContent('#screen')));
   check('Bloodhound title', /Bloodhound/.test(await host.textContent('#screen')));
+  check('watcher sees the results too', /HUNTERS WIN/.test(await watcher.textContent('#screen')));
+  check('watcher: no JS errors', watcher.errs.length === 0, watcher.errs.slice(0, 3).join(' | '));
   await host.screenshot({ path: OUT + '/07-results.png' });
   // replay: paths play back on the map, then the results come back
   await ghost.click('#rReplay'); await ghost.waitForSelector('.replay');
