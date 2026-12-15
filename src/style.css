@@ -92,6 +92,8 @@ img { max-width: 100%; }
 .chip.me { padding: 3px 12px 3px 3px; }
 .chip img { width: 32px; height: 32px; border-radius: 50%; }
 .chip.ghosty { background: var(--ghost-soft); }
+.row.tight { gap: 6px; }
+.info-btn { justify-content: center; width: 40px; padding: 0; font: 800 17px/1 var(--body); font-style: italic; }
 .pill { margin: 0; background: var(--soft); border-radius: 14px; padding: 10px 12px; font-weight: 600; text-align: center; }
 
 .avatars { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }

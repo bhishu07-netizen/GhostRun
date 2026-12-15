@@ -257,8 +257,6 @@ function renderLobby() {
   const g = S.game, me = S.me, isHost = g.host_id === me.id;
   const hunters = S.players.filter((p) => p.team === 'hunter'), ghosts = S.players.filter((p) => p.team === 'ghost');
   const n = S.players.length;
-  const base = n <= 5 ? 15 : n <= 7 ? 20 : 25;
-  const ladder = [0, 1, 2, 3].map((c) => Math.max(5, base - 5 * c));
   const list = (arr) => arr.map((p) => `<button class="pl ${p.id === me.id ? 'mine' : ''}" data-id="${p.id}" ${(!isHost && p.id !== me.id) ? 'disabled' : ''}>
       <img src="/a/${esc(p.avatar)}.png" alt=""><span>${esc(p.id === me.id ? 'You' : p.name)}${p.id === g.host_id ? ' · host' : ''}</span></button>`).join('') || '<p class="muted small">Nobody yet</p>';
   const html = `
@@ -266,7 +264,7 @@ function renderLobby() {
       <div class="row between">
         <button class="chip" id="lLeave">Leave</button>
         <span class="logo small">LOBBY</span>
-        <span class="chip ghosty">${n}/12</span>
+        <span class="row tight"><span class="chip ghosty">${n}/12</span>${g.mode === 'quick' ? '' : '<button class="chip info-btn" id="lInfo" aria-label="What are pings?">i</button>'}</span>
       </div>
       <div class="codebox">
         <span class="muted small">Share this code</span>
@@ -280,9 +278,7 @@ function renderLobby() {
         <div class="team ghost"><h3>Ghosts · ${ghosts.length}</h3>${list(ghosts)}</div>
       </div>
       <p class="small muted">${isHost ? 'Tap a player to switch their team.' : 'Tap yourself to switch team.'}</p>
-      ${g.mode === 'quick' ? '<p class="small">Quick mode: 1 minute head start, 15 minutes, no pings. Pure hide and seek.</p>'
-        : rulesOf(g).ping ? `<p class="small">Pings every <b>${rulesOf(g).ping} min</b>, whatever the catches.</p>`
-        : `<div class="ladder"><span>Pings for ${n} players</span>${ladder.map((m, i) => `<b>${m} min<em>${i === 0 ? 'start' : `${i} catch${i > 1 ? 'es' : ''}`}</em></b>`).join('')}</div>`}
+      ${g.mode === 'quick' ? '<p class="small">Quick mode: 1 minute head start, 15 minutes, no pings. Pure hide and seek.</p>' : ''}
       ${rulesBox(isHost, g)}
       ${zoneBox(isHost, g.zone)}
       ${alertsBox()}
@@ -302,6 +298,8 @@ function renderLobby() {
   wireRules(screen, err);
   showLobbyZone(g.zone);
   screen.querySelector('#lLeave').onclick = leaveGame;
+  const info = screen.querySelector('#lInfo');
+  if (info) info.onclick = openPingInfo;
   screen.querySelector('#lShare').onclick = async () => {
     const url = `${location.origin}/?join=${g.code}`;
     const text = `Join my Ghostrun hunt! Tap to join, or use code ${g.code}.`;
@@ -319,6 +317,23 @@ function renderLobby() {
     start.disabled = true;
     try { await rpc('start_game', auth()); poll(); } catch (x) { err.textContent = x.message; err.hidden = false; start.disabled = false; }
   };
+}
+
+// what pings are, in one place (opened by the small "i" in the lobby)
+function openPingInfo() {
+  const g = S.game, r = rulesOf(g), n = S.players.length;
+  const base = n <= 5 ? 15 : n <= 7 ? 20 : 25;
+  const ladder = [0, 1, 2, 3].map((c) => Math.max(5, base - 5 * c));
+  modal.innerHTML = `<div class="sheet-modal card" role="dialog" aria-modal="true" aria-label="What are pings?">
+    <h2>What are pings?</h2>
+    <p>Hunters can't see ghosts all the time. A <b>ping</b> is the moment the game shows hunters where every ghost is <i>right now</i>. After that, the spots fade as ghosts move.</p>
+    <p>At every ping, each ghost also sends a <b>photo hint</b> of where they're hiding.</p>
+    ${r.ping
+      ? `<p>This game: a ping every <b>${r.ping} min</b>, no matter how many catches.</p>`
+      : `<div class="ladder"><span>Auto: gets faster with every catch (${n} player${n === 1 ? '' : 's'})</span>${ladder.map((m, i) => `<b>${m} min<em>${i === 0 ? 'start' : `${i} catch${i > 1 ? 'es' : ''}`}</em></b>`).join('')}</div>`}
+    <p class="small muted">The host can set a fixed time (5, 10, 15 or 20 min) in Rules. Quick mode has no pings.</p>
+    <button class="btn primary" id="piClose">Got it</button></div>`;
+  modal.querySelector('#piClose').onclick = () => { modal.innerHTML = ''; };
 }
 
 // ------------------------------------------------------------------ live game
@@ -582,7 +597,6 @@ function rulesBox(isHost, g) {
       <p><b>Rules</b></p>
       <div class="rule"><span>Head start</span>${seg('head', [[2, '2'], [5, '5'], [10, '10']], r.head || 5, 'min')}</div>
       <div class="rule"><span>Pings</span>${seg('ping', [['auto', 'Auto'], [5, '5'], [10, '10'], [15, '15'], [20, '20']], r.ping || 'auto', 'min')}</div>
-      <p class="small muted">Auto: pings start at 15 to 25 minutes depending on players, and get 5 minutes faster with every catch.</p>
       ${g.zone ? `<label class="toggle"><input type="checkbox" id="ruleShrink" ${r.shrink ? 'checked' : ''}> <span><b>Shrinking zone</b> · the zone gets 20% smaller at every ping</span></label>` : ''}
     </div>`;
 }
