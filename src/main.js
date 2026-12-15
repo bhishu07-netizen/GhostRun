@@ -11,6 +11,7 @@ import { registerWorker, alertState, turnOnAlerts, linkToGame } from './push.js'
 import { POWERS, SNIFF_LEVELS, powerBlocked, powersLeft } from './powers.js';
 import { setHeartbeat } from './heartbeat.js';
 import { playReplay, shareStoryCard } from './replay.js';
+import { setArrowTargets, setArrowPos, setArrowMapBearing, hideArrow } from './arrow.js';
 
 const AVATARS = [
   ['hunter', 'The Hunter'], ['ghost', 'The Ghost'], ['runner', 'The Runner'], ['spotter', 'The Spotter'],
@@ -42,6 +43,7 @@ const homeView = () => (lastPos.get() ? localView(lastPos.get()) : DEFAULT_VIEW)
 const map = createMap((m) => console.warn(m), homeView());
 map.setOrbit(true);
 const mapUI = mountMapControls(map, { getPos: () => myPos });
+map.on('rotate', () => setArrowMapBearing(map.getBearing()));
 
 // if location is already allowed, quietly open the map over the player's neighbourhood (never prompts)
 async function locateQuietly() {
@@ -384,6 +386,7 @@ function stopGeo() { clearInterval(geoKeep); if (geoWatch !== null) navigator.ge
 
 let centered = false;
 function drawMe() {
+  setArrowPos(myPos);
   if (!myPos || !S) return;
   if (!meMarker) { meMarker = avatarMarker(map, { avatar: S.me.avatar, label: 'You', ring: RING[S.me.team], size: 46 }); meMarker.getElement().classList.add('me'); }
   meMarker.getElement().style.setProperty('--ring', RING[S.me.team]);
@@ -435,6 +438,7 @@ function setMarker(key, opts, lngLat, opacity = 1) {
   return m;
 }
 function clearGameMap() {
+  hideArrow();
   markers.forEach((m) => m.remove()); markers.clear();
   if (meMarker) { meMarker.remove(); meMarker = null; }
   const src = map.getSource && map.getSource('acc');
@@ -510,7 +514,7 @@ function renderLive() {
     seen.add('t:' + tm.id);
   });
   if (me.team === 'hunter') {
-    const shown = new Set();
+    const shown = new Set(), arrowTo = [];
     const radar = (S.pings || []).find((pg) => pg.kind === 'radar' && t - ts(pg.created_at) < 120000);
     setGeo('radar', radar ? radar.snapshot.filter((s) => s.lat != null).map((s) => circle([s.lng, s.lat], s.r || 250, 64)) : []);
     (S.pings || []).filter((pg) => pg.kind !== 'radar').forEach((pg) => {
@@ -519,6 +523,7 @@ function renderLive() {
         if (shown.has(s.id) || s.lat == null) return; // newest known position per ghost only
         const p = playerById(s.id); if (!p || p.team !== 'ghost') return;
         shown.add(s.id);
+        arrowTo.push({ id: s.id, name: p.name, lat: s.lat, lng: s.lng, at: ts(s.at || pg.created_at) - clockOffset });
         const key = 'p:' + s.id;
         const seenAge = s.at ? (t - ts(s.at)) / 60000 : age; // when the ghost was really there, not when the ping fired
         const why = pg.kind === 'zone' ? ' · left the zone' : '';
@@ -526,6 +531,7 @@ function renderLive() {
         seen.add(key);
       });
     });
+    setArrowTargets(arrowTo);
   } else if (S.last_seen) {
     setMarker('ls', { avatar: me.avatar, label: 'Last seen', ring: RING.ghost, echo: true }, [S.last_seen.lng, S.last_seen.lat], 0.6);
     seen.add('ls');
