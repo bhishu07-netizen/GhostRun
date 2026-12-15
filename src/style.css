@@ -242,3 +242,20 @@ img { max-width: 100%; }
 .arrow-compass { margin-top: 4px; border: 0; border-radius: 10px; background: var(--hunt-soft); color: var(--hunt-deep); font: 700 13px var(--body); padding: 4px 8px; }
 .arrow-compass[hidden] { display: none; }
 @media (prefers-reduced-motion: reduce) { .arrow-dial svg { transition: none; } }
+
+/* sticker chat */
+.chip.stick { align-self: flex-start; margin-top: 8px; cursor: pointer; }
+.sheet-modal .sticker { width: 96px; height: 96px; margin: 0 auto; display: block; }
+.sticker-feed { position: fixed; right: 12px; top: calc(env(safe-area-inset-top, 0px) + 120px); z-index: 45; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; pointer-events: none; }
+.sticker-bubble { display: flex; align-items: center; gap: 6px; padding: 4px 6px 4px 4px; border-radius: 999px; background: rgba(255, 255, 255, .95); border: 2px solid var(--line); box-shadow: 0 6px 18px rgba(59, 42, 107, .18); font: 700 13px var(--body); color: var(--ink); animation: stIn .3s ease-out, stOut .5s ease-in 3.7s forwards; }
+.sticker-bubble .av { width: 28px; height: 28px; border-radius: 50%; }
+.sticker-bubble .st { width: 56px; height: 56px; object-fit: contain; }
+@keyframes stIn { from { transform: translateX(30px) scale(.8); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes stOut { to { opacity: 0; transform: translateY(-10px); } }
+@media (prefers-reduced-motion: reduce) { .sticker-bubble { animation: none; } }
+.sticker-sheet { position: fixed; left: 12px; right: 12px; bottom: calc(env(safe-area-inset-bottom, 0px) + 12px); z-index: 60; padding: 14px; max-width: 460px; margin: 0 auto; }
+.sticker-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 6px; }
+.st-btn { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 4px; border-radius: 16px; border: 2px solid var(--line); background: var(--card); font: 700 12px var(--body); color: var(--ink); min-height: 44px; cursor: pointer; }
+.st-btn img { width: 64px; height: 64px; object-fit: contain; }
+.st-btn:disabled { opacity: .5; }
+.hud.spectator .role { background: #E2E8F0; color: #334155; }

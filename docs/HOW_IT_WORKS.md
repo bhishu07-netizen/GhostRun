@@ -14,7 +14,7 @@ A teardown of the whole system: what runs where, how a game moves from lobby to 
    map.js    MapLibre + pastel style (own chunk)
    mapControls.js  compass, satellite, centre-on-me
    camera.js / replay.js  loaded on demand
-   powers.js, heartbeat.js, arrow.js
+   powers.js, heartbeat.js, arrow.js, stickers.js
         │
         ├─► OpenFreeMap vector tiles (map)
         └─► Esri World Imagery tiles (only while Satellite is on)
@@ -42,6 +42,7 @@ The profile (name, avatar, birth year) stays on the phone (`gr.profile`). The se
 | `catches` | hunter's claim on a ghost: `pending → confirmed / rejected` | with its game |
 | `powers_used` | one row per player per power used: when, the sniff target, the decoy spot until it's used | the decoy spot is wiped when used and at game end; rows go with the game |
 | `tracks` | one point per player about every 10 s during a live game (lat, lng, time) for the match replay | deleted 24 h after recording, or with the player if they leave early |
+| `stickers` | one row per sticker sent: player, sticker name (6 allowed), channel (`hunter`, `ghost`, `spectator` or `all`), time | shown for 2 min; goes with the game |
 | `push_subs` | a device's push subscription (endpoint and keys) linked to a player and game | deleted when the game ends or the player leaves |
 | `push_outbox` | alerts waiting to be sent, one row per device | deleted as they're sent; dropped after 10 minutes |
 
@@ -126,18 +127,24 @@ On no, the hunter gets an "escaped" toast and must wait 30 s before claiming the
 
 ## 5. Who sees what (`get_state`)
 
-| | Hunter | Ghost |
-|---|---|---|
-| Players list (names, teams, caught) | ✅ | ✅ |
-| Live position of own teammates (fresh within 2 min) | ✅ hunters | ✅ ghosts |
-| Ghost positions | only via the last 6 pings/penalty/zone snapshots | ❌ |
-| The play zone | ✅ | ✅ |
-| Each ghost's GPS freshness (`ghost_gps`, after head start) | ✅ | ❌ |
-| Photo hints | ✅ (incremental via `p_photos_since`) | ❌ |
-| Own catch claims (last 2 min) | ✅ | — |
-| "Hunters last saw you" + due hint + pending catch | — | ✅ |
+| | Hunter | Ghost | Watcher |
+|---|---|---|---|
+| Players list (names, teams, caught) | ✅ | ✅ | ✅ |
+| Live position of own teammates (fresh within 2 min) | ✅ hunters | ✅ ghosts | ❌ |
+| Ghost positions | only via the last 6 pings/penalty/zone snapshots | ❌ | ❌ |
+| Everyone's position **2 minutes ago** (`spectate`, newest track point older than 2 min) | ❌ | ❌ | ✅ |
+| The play zone | ✅ | ✅ | ✅ |
+| Each ghost's GPS freshness (`ghost_gps`, after head start) | ✅ | ❌ | ❌ |
+| Photo hints | ✅ (incremental via `p_photos_since`) | ❌ | ❌ |
+| Own catch claims (last 2 min) | ✅ | — | — |
+| "Hunters last saw you" + due hint + pending catch | — | ✅ | — |
+| Stickers (last 2 min, max 20) | hunter channel | ghost channel | spectator channel |
 
 A hunter's live position is never sent to ghosts.
+
+**Watchers (spectators).** `watch_game(code, name, avatar, age_ok)` adds a player with team `spectator` to a **live** game (a lobby says "Join it instead", an ended game is refused, max 8 watchers). The client offers it when `join_game` says the game already started. A caught hunter can call `sit_out` to become a watcher, as long as another hunter is left; their location and pending catch claims are deleted. Watchers never send or store a location (`update_location` returns early), can't catch, use powers or confirm catches, and are not counted as hunters or ghosts for win conditions. `set_team` only accepts `hunter` or `ghost`, so nobody can switch themselves into or out of watching through it. The 2-minute delay is the trade-off: a watcher could still relay old positions to a team, which the Terms forbid.
+
+**Stickers.** `send_sticker(name)` accepts one of `isee, run, gg, out, hiding, timesup` (no free text). Rate limits: one per 3 s and 10 per minute per player. The channel is the sender's team while the game is live, and `all` in the lobby and after the end. The client shows new ones as bubbles for about 4 s; on the first poll existing stickers are only marked as seen.
 
 ## 6. Client internals (`src/`)
 
@@ -197,5 +204,5 @@ A website can't track location in the background. Instead, ghosts can lock their
 
 ## 11. Testing
 
-- `npm run build && npx vite preview --port 4173 &` then `npm run test:e2e`: two simulated phones play a full Endless game against an in-memory copy of the server rules. It covers profile and age gate, lobby, head start, ping, photo hint, rejected and confirmed catch, results, leave, a third phone with location denied (hunter + ghost warnings, still gets photo hint), powers (Vanish, Radar, Sniff), the heartbeat (slow, fast, stops) and hunter sense, the match replay and story card, the arrow to the last ping (stays on the ping spot, turns with the compass), fast loading (small first script, profile screen shows while the map is held back), JS errors, last-position memory, a phone in London hosting a game, alerts, the play zone (setting it, warning outside, clearing back inside), custom rules (saved, shown to players, 2-minute head start) the zone shrinking at a ping, rematch, invite links, the Reconnecting pill, the map buttons (satellite, North up, centre on me, following during a game), and phone-width overflow. 116 checks.
+- `npm run build && npx vite preview --port 4173 &` then `npm run test:e2e`: two simulated phones play a full Endless game against an in-memory copy of the server rules. It covers profile and age gate, lobby, head start, ping, photo hint, rejected and confirmed catch, results, leave, a third phone with location denied (hunter + ghost warnings, still gets photo hint), powers (Vanish, Radar, Sniff), the heartbeat (slow, fast, stops) and hunter sense, the match replay and story card, the arrow to the last ping (stays on the ping spot, turns with the compass), fast loading (small first script, profile screen shows while the map is held back), stickers (picker has no text box, lobby sticker reaches everyone, rate limit, live stickers stay on the team), watching (a late joiner is offered Watch, sees WATCHING with 2-minute-old spots, has no catch/powers/arrow, never stores a location, sees the results), JS errors, last-position memory, a phone in London hosting a game, alerts, the play zone (setting it, warning outside, clearing back inside), custom rules (saved, shown to players, 2-minute head start) the zone shrinking at a ping, rematch, invite links, the Reconnecting pill, the map buttons (satellite, North up, centre on me, following during a game), and phone-width overflow. 116 checks.
 - The server functions were play-tested inside rolled-back transactions on the live database: auth, guards, pings, penalties, catches, win conditions, data wiping, the hardening fixes, no-GPS snapshots and cron-driven pings and time-up.

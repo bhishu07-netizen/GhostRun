@@ -44,15 +44,19 @@ export function createMap(onError, start = DEFAULT_VIEW) {
 
   // gentle orbit for menu screens
   let orbiting = false;
-  const spin = () => {
+  // Never start an ease from inside a 'moveend': flyTo() fires moveend from its own stop(), and an
+  // ease started there is overwritten without its frame being cancelled, which crashes MapLibre's
+  // render loop ("_onEaseFrame is not a function"). So wait a tick and only go if nothing is moving.
+  const later = (f) => setTimeout(() => { if (!map.isMoving()) f(); }, 0);
+  const spin = () => later(() => {
     if (!orbiting) return;
     if (map.getZoom() < 5) { const c = map.getCenter(); map.easeTo({ center: [c.lng + 12, c.lat], duration: 4000, easing: (x) => x }); } // turn the globe
     else if (!map.lockNorth) map.easeTo({ bearing: map.getBearing() + 8, duration: 4000, easing: (x) => x }); // circle the neighbourhood
-  };
+  });
   map.on('moveend', spin);
   // "North up" keeps the top of the screen pointing north, whatever moved the camera
   map.lockNorth = false;
-  map.on('moveend', () => { if (map.lockNorth && Math.abs(map.getBearing()) > 0.5) map.easeTo({ bearing: 0, duration: 250 }); });
+  map.on('moveend', () => later(() => { if (map.lockNorth && Math.abs(map.getBearing()) > 0.5) map.easeTo({ bearing: 0, duration: 250 }); }));
 
   // 'pastel' (our drawn map) or 'satellite' (photos with the names on top)
   map.mapType = 'pastel';
