@@ -12,6 +12,7 @@ function newPlayer(g, name, avatar, team) { const id = 'p' + seq++; players[id] 
 const gp = (g) => Object.values(players).filter((p) => p.game === g.id);
 function end(g, w) { if (g.status !== 'live') return; g.status = 'ended'; g.winner = w; g.next_ping_at = null; g.hints = []; g.locs = {}; }
 const distM = (a, b) => { const r = (d) => d * Math.PI / 180; const h = Math.sin(r(b.lat - a.lat) / 2) ** 2 + Math.cos(r(a.lat)) * Math.cos(r(b.lat)) * Math.sin(r(b.lng - a.lng) / 2) ** 2; return 2 * 6371000 * Math.asin(Math.sqrt(h)); };
+function buzzLevel(g, me, team) { const a = g.locs[me.id]; if (!a || Date.now() - +new Date(a.at) > 60000) return 0; let lv = 0; for (const p of gp(g)) { if (p.team !== team || !p.alive) continue; const b = g.locs[p.id]; if (!b || Date.now() - +new Date(b.at) > 60000) continue; const d = distM(a, b); lv = Math.max(lv, d <= 20 ? 2 : d <= 50 ? 1 : 0); } return lv; }
 function tick(g) {
   if (g.status === 'live' && g.zone) gp(g).filter((p) => p.team === 'ghost' && g.locs[p.id]).forEach((p) => {
     const l = g.locs[p.id]; const out = distM(g.zone, l) > g.zone.r + Math.max(l.acc || 0, 20);
@@ -55,6 +56,7 @@ const api = {
     const ng = games[r.game_id]; ng.rules = g.rules; ng.zone = g.zone ? { ...g.zone, r: g.zone_start || g.zone.r } : null;
     g.rematch_code = ng.code; return r;
   },
+  set_hunter_sense(a) { const me = auth(a); const g = games[me.game]; if (g.host_id !== me.id) throw err('Only the host can change this.'); if (g.status !== 'lobby') throw err('locked'); g.hunter_sense = !!a.p_on; },
   set_powers(a) { const me = auth(a); const g = games[me.game]; if (g.mode !== 'quick') throw err('Powers are always on in this mode.'); g.powers = !!a.p_on; },
   use_power(a) {
     const me = auth(a); const g = games[me.game]; g.used = g.used || [];
@@ -72,16 +74,17 @@ const api = {
   leave_game(a) { const me = auth(a); delete players[me.id]; const g = games[me.game]; if (g.host_id === me.id) { const n = gp(g)[0]; g.host_id = n && n.id; } if (g.status === 'live') tick(g); },
   get_state(a) {
     const me = auth(a); const g = games[me.game]; tick(g);
-    const res = { now: nowIso(), game: { id: g.id, code: g.code, mode: g.mode, status: g.status, host_id: g.host_id, started_at: g.started_at, hunt_starts_at: g.hunt_starts_at, ends_at: g.ends_at, next_ping_at: g.next_ping_at, catches: g.catches, ping_seq: g.ping_seq, winner: g.winner, rematch_code: g.rematch_code || null, powers_on: g.powers == null ? g.mode !== 'quick' : g.powers, power_events: (g.used || []).filter((u) => Date.now() - +new Date(u.at) < 120000).map((u) => ({ power: u.power, at: u.at })), interval_min: g.mode === 'quick' || g.status === 'lobby' ? null : interval(g), zone: g.zone || null, rules: { head: null, len: null, ping: null, shrink: false, ...(g.rules || {}) } },
+    const res = { now: nowIso(), game: { id: g.id, code: g.code, mode: g.mode, status: g.status, host_id: g.host_id, started_at: g.started_at, hunt_starts_at: g.hunt_starts_at, ends_at: g.ends_at, next_ping_at: g.next_ping_at, catches: g.catches, ping_seq: g.ping_seq, winner: g.winner, rematch_code: g.rematch_code || null, hunter_sense: !!g.hunter_sense, powers_on: g.powers == null ? g.mode !== 'quick' : g.powers, power_events: (g.used || []).filter((u) => Date.now() - +new Date(u.at) < 120000).map((u) => ({ power: u.power, at: u.at })), interval_min: g.mode === 'quick' || g.status === 'lobby' ? null : interval(g), zone: g.zone || null, rules: { head: null, len: null, ping: null, shrink: false, ...(g.rules || {}) } },
       my_powers: (g.used || []).filter((u) => u.player === me.id).map((u) => u.power),
       me: { id: me.id, name: me.name, avatar: me.avatar, team: me.team, out_since: me.out_since || null },
       players: gp(g).map((p) => ({ id: p.id, name: p.name, avatar: p.avatar, team: p.team, caught: !p.alive, caught_by: p.caught_by || null, online: true })),
       teammates: gp(g).filter((p) => p.team === me.team && p.id !== me.id && g.locs[p.id]).map((p) => ({ id: p.id, ...g.locs[p.id] })) };
     if (me.team === 'hunter') Object.assign(res, { pings: g.pings.slice(0, 6), photos: g.hints.filter((h) => h.photo && (!a.p_photos_since || h.uploaded_at > a.p_photos_since)).map((h) => ({ player_id: h.player, seq: h.seq, photo: h.photo, uploaded_at: h.uploaded_at })), my_claims: g.catchesList.filter((c) => c.hunter === me.id).map((c) => ({ id: c.id, ghost_id: c.ghost, status: c.status })),
+      someone_near: !!g.hunter_sense && g.status === 'live' && buzzLevel(g, me, 'ghost') > 0,
       sniff: (() => { const u = (g.used || []).find((x) => x.power === 'sniff' && x.player === me.id && Date.now() - +new Date(x.at) < 30000); return u ? { target: u.target, level: 'hot', until: new Date(+new Date(u.at) + 30000).toISOString() } : null; })(),
       ghost_gps: g.status === 'live' && Date.now() >= +new Date(g.hunt_starts_at) ? gp(g).filter((p) => p.team === 'ghost').map((p) => ({ id: p.id, age_s: g.locs[p.id] ? Math.floor((Date.now() - +new Date(g.locs[p.id].at)) / 1000) : null })) : [] });
-    else { const ls = g.pings.flatMap((p) => p.snapshot).find((s) => s.id === me.id && s.lat != null); const hd = g.hints.find((h) => h.player === me.id && !h.photo && Date.now() < +new Date(h.deadline)); const cr = g.catchesList.filter((c) => c.ghost === me.id && c.status === 'pending').pop();
-      Object.assign(res, { last_seen: ls || null, hint_due: hd ? { seq: hd.seq, deadline: hd.deadline } : null, catch_request: cr ? { id: cr.id, hunter_id: cr.hunter } : null, sniffed_until: (() => { const u = (g.used || []).find((x) => x.power === 'sniff' && x.target === me.id && Date.now() - +new Date(x.at) < 30000); return u ? new Date(+new Date(u.at) + 30000).toISOString() : null; })() }); }
+    else { const ls = g.pings.filter((p) => p.kind !== 'radar').flatMap((p) => p.snapshot.map((e) => ({ ...e, at: e.at || p.created_at }))).find((s) => s.id === me.id && s.lat != null); const hd = g.hints.find((h) => h.player === me.id && !h.photo && Date.now() < +new Date(h.deadline)); const cr = g.catchesList.filter((c) => c.ghost === me.id && c.status === 'pending').pop();
+      Object.assign(res, { heartbeat: g.status === 'live' && Date.now() >= +new Date(g.hunt_starts_at) ? buzzLevel(g, me, 'hunter') : 0, last_seen: ls || null, hint_due: hd ? { seq: hd.seq, deadline: hd.deadline } : null, catch_request: cr ? { id: cr.id, hunter_id: cr.hunter } : null, sniffed_until: (() => { const u = (g.used || []).find((x) => x.power === 'sniff' && x.target === me.id && Date.now() - +new Date(x.at) < 30000); return u ? new Date(+new Date(u.at) + 30000).toISOString() : null; })() }); }
     return res;
   },
 };
@@ -101,6 +104,7 @@ const results = []; const check = (name, ok, extra = '') => { results.push(`${ok
   const browser = await chromium.launch();
   const mk = async (lat, lng, device = 'Pixel 7') => { const ctx = await browser.newContext({ ...devices[device], ...(lat ? { geolocation: { latitude: lat, longitude: lng, accuracy: 10 }, permissions: ['geolocation'] } : { permissions: [] }) }); await wire(ctx);
     // headless Chromium has no push service: fake the permission prompt and the subscription
+    await ctx.addInitScript(() => { window.__buzz = []; navigator.vibrate = (p) => { window.__buzz.push(p); return true; }; });
     await ctx.addInitScript(() => {
       if (!window.Notification || !window.PushManager) return;
       let perm = 'default';
@@ -184,6 +188,10 @@ const results = []; const check = (name, ok, extra = '') => { results.push(`${ok
   await sleep(3200);
   const rp = await ghost.textContent('.rules-pill');
   check('ghost sees the rules', /2 min head start/.test(rp) && /every 5 min/.test(rp) && /shrinks/.test(rp), rp);
+  check('hunter sense is off by default', !(await host.isChecked('#hunterSense')) && !(await ghost.$('.rules-pill:has-text("someone is close")')));
+  await host.check('#hunterSense'); await sleep(3600);
+  check('host turns on hunter sense', Object.values(games)[0].hunter_sense === true);
+  check('ghost sees hunter sense is on', /someone is close/.test(await ghost.textContent('#screen')));
   await host.screenshot({ path: OUT + '/02c-lobby-rules.png', fullPage: true });
   await host.screenshot({ path: OUT + '/02b-lobby-zone.png' });
   await host.screenshot({ path: OUT + '/02-lobby-host.png' });
@@ -270,6 +278,22 @@ const results = []; const check = (name, ok, extra = '') => { results.push(`${ok
   check('hunter sees hot/cold, no distance', /Sniffing\s*Riya/.test(await host.textContent('.hud')) && /Hot/.test(await host.textContent('.hud')) && !/\d+\s?m\b/.test(await host.textContent('.banner.sniff')));
   check('sniffed ghost is warned', /A hunter is sniffing you/.test(await ghost.textContent('.hud')));
   await host.screenshot({ path: OUT + '/05c-sniff.png' });
+  // heartbeat: the ghost's phone beats when the hunter is near; nobody's position is shown
+  check('no heartbeat while the hunter is far', !(await ghost.isVisible('.heartbeat')));
+  await host.context().setGeolocation({ latitude: 30.77011, longitude: 76.5759, accuracy: 5 });
+  await ghost.context().setGeolocation({ latitude: 30.7704, longitude: 76.5759, accuracy: 5 }); // ~33 m
+  await sleep(6800);
+  check('ghost feels a hunter nearby (50 m)', /A hunter is nearby/.test(await ghost.textContent('.heartbeat')) && !(await ghost.$('.heartbeat.fast')));
+  check('the heartbeat vibrates the phone', (await ghost.evaluate(() => window.__buzz.length)) > 0);
+  check('hunter sense: hunter sees Someone is close', await host.isVisible('#nearBadge'));
+  check('the alert does not say which ghost', !/Riya/.test(await host.textContent('#nearBadge')));
+  await ghost.context().setGeolocation({ latitude: 30.77019, longitude: 76.5759, accuracy: 5 }); // ~1 m
+  await sleep(6800);
+  check('heartbeat speeds up within 20 m', /very close/.test(await ghost.textContent('.heartbeat')) && !!(await ghost.$('.heartbeat.fast')));
+  await ghost.screenshot({ path: OUT + '/05d-heartbeat.png' });
+  await ghost.context().setGeolocation({ latitude: 30.7712, longitude: 76.5771, accuracy: 10 });
+  await sleep(6800);
+  check('heartbeat stops when the hunter is far again', !(await ghost.isVisible('.heartbeat')) && !(await host.isVisible('#nearBadge')));
   await sleep(Math.max(0, 21500 - (Date.now() - liveAt)));
   check('GPS-off ghost sees location warning', /Your location is off/.test(await dark.textContent('.hud')));
   await dark.screenshot({ path: OUT + '/04c-ghost-nogps.png' });

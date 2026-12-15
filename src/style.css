@@ -209,3 +209,12 @@ img { max-width: 100%; }
   background: var(--card); border: 2px solid var(--line); border-radius: 16px; padding: 10px 14px; font-weight: 600; font-size: 15px; box-shadow: 0 6px 20px rgba(59, 42, 107, .14); }
 .maplibregl-ctrl-attrib { font-family: var(--body); }
 @media (prefers-reduced-motion: reduce) { .mk.me img, .splash { animation: none; } }
+
+/* heartbeat: ghosts feel a hunter nearby (level only, no position) */
+.banner.near { background: #F3E8FF !important; border-color: #C4B5FD !important; }
+.heartbeat { position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom, 0px) + 150px); transform: translateX(-50%); z-index: 40; display: flex; align-items: center; gap: 8px; padding: 8px 14px; border-radius: 999px; background: rgba(255, 255, 255, .92); box-shadow: 0 6px 20px rgba(0, 0, 0, .15); font-weight: 700; font-size: 14px; color: #B42318; pointer-events: none; }
+.heartbeat[hidden] { display: none; }
+.heartbeat .heart { display: inline-block; font-size: 22px; animation: hb 1.3s infinite; }
+.heartbeat.fast .heart { animation-duration: .65s; }
+@keyframes hb { 0%, 40%, 100% { transform: scale(1); } 10% { transform: scale(1.3); } 25% { transform: scale(1.15); } }
+@media (prefers-reduced-motion: reduce) { .heartbeat .heart { animation: none; } }

@@ -9,6 +9,7 @@ import { mountMapControls } from './mapControls.js';
 import { openCamera } from './camera.js';
 import { registerWorker, alertState, turnOnAlerts, linkToGame } from './push.js';
 import { POWERS, SNIFF_LEVELS, powerBlocked, powersLeft } from './powers.js';
+import { setHeartbeat } from './heartbeat.js';
 
 const AVATARS = [
   ['hunter', 'The Hunter'], ['ghost', 'The Ghost'], ['runner', 'The Runner'], ['spotter', 'The Spotter'],
@@ -99,7 +100,7 @@ function renderProfile() {
 
 // ------------------------------------------------------------------ home
 function renderHome() {
-  stopPolling(); hud.hidden = true; clearGameMap(); map.setOrbit(true);
+  stopPolling(); setHeartbeat(0); hud.hidden = true; clearGameMap(); map.setOrbit(true);
   const p = profile.get();
   let mode = 'hour';
   screen.innerHTML = `
@@ -178,6 +179,7 @@ async function poll() {
     const prev = S; S = st;
     if (st.game.status !== 'ended') linkToGame().catch(() => { /* alerts are a bonus */ });
     detectEvents(prev, st);
+    setHeartbeat(st.game.status === 'live' && st.me.team === 'ghost' ? st.heartbeat : 0);
     if (st.game.status === 'lobby') renderLobby();
     else if (st.game.status === 'live') renderLive();
     else renderResults();
@@ -209,7 +211,7 @@ function leaveGame() {
   const s = session.get();
   if (s) rpc('leave_game', { p_player: s.player_id, p_secret: s.secret }).catch(() => {});
   if (cam) cam.close();
-  session.clear(); stopPolling(); clearGameMap(); modal.innerHTML = ''; renderHome();
+  session.clear(); stopPolling(); setHeartbeat(0); clearGameMap(); modal.innerHTML = ''; renderHome();
 }
 
 // catches, team switches, pings: the moments everyone should feel
@@ -300,6 +302,7 @@ function renderLobby() {
         : `<div class="ladder"><span>Pings for ${n} players</span>${ladder.map((m, i) => `<b>${m} min<em>${i === 0 ? 'start' : `${i} catch${i > 1 ? 'es' : ''}`}</em></b>`).join('')}</div>`}
       ${rulesBox(isHost, g)}
       ${powersBox(isHost, g)}
+      ${senseBox(isHost, g)}
       ${zoneBox(isHost, g.zone)}
       ${alertsBox()}
       ${isHost ? '<button class="btn primary" id="lStart">Start the hunt</button>' : '<p class="waiting">Waiting for the host to start…</p>'}
@@ -318,6 +321,8 @@ function renderLobby() {
   wireRules(screen, err);
   const pw = screen.querySelector('#powersOn');
   if (pw) pw.onchange = async () => { try { await rpc('set_powers', { ...auth(), p_on: pw.checked }); poll(); } catch (x) { err.textContent = x.message; err.hidden = false; } };
+  const hs = screen.querySelector('#hunterSense');
+  if (hs) hs.onchange = async () => { try { await rpc('set_hunter_sense', { ...auth(), p_on: hs.checked }); poll(); } catch (x) { err.textContent = x.message; err.hidden = false; } };
   showLobbyZone(g.zone);
   screen.querySelector('#lLeave').onclick = leaveGame;
   screen.querySelector('#lShare').onclick = async () => {
@@ -343,6 +348,7 @@ function renderLobby() {
 let lastSaved = 0, geoWatch = null, lastSent = 0, myPos = null, wakeLock = null, lastFix = 0, geoStarted = 0, geoDenied = false;
 const markers = new Map(); // key -> marker
 let meMarker = null, cameraOpen = false, cam = null;
+let geoKeep = null;
 
 function startGeo() {
   if (geoWatch !== null) return;
@@ -360,11 +366,19 @@ function startGeo() {
     if (e.code === 1) geoDenied = true;
     toast(e.code === 1 ? 'Location is blocked. Allow location for this site so the game can work.' : 'GPS signal is weak. Step outside if you can.', 6000);
   }, { enableHighAccuracy: true, maximumAge: 3000, timeout: 20000 });
+  // A phone standing still may not report new fixes. Re-send the last one so the server
+  // keeps treating it as fresh (pings, heartbeat), but only while it is still recent.
+  clearInterval(geoKeep);
+  geoKeep = setInterval(() => {
+    if (geoWatch === null || !myPos || Date.now() - lastSent < 15000 || Date.now() - lastFix > 90000) return;
+    lastSent = Date.now();
+    rpc('update_location', { ...auth(), p_lat: myPos[1], p_lng: myPos[0], p_acc: Math.round(myPos[2]) }).catch(() => {});
+  }, 5000);
   keepAwake();
 }
 async function keepAwake() { try { if ('wakeLock' in navigator) wakeLock = await navigator.wakeLock.request('screen'); } catch { /* optional */ } }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && geoWatch !== null) keepAwake(); });
-function stopGeo() { if (geoWatch !== null) navigator.geolocation.clearWatch(geoWatch); geoWatch = null; try { wakeLock && wakeLock.release(); } catch { /* ignore */ } }
+function stopGeo() { clearInterval(geoKeep); if (geoWatch !== null) navigator.geolocation.clearWatch(geoWatch); geoWatch = null; try { wakeLock && wakeLock.release(); } catch { /* ignore */ } }
 
 let centered = false;
 function drawMe() {
@@ -469,6 +483,7 @@ function renderLive() {
     ${decoyPick ? '<div class="banner pick"><b>🎭 Tap the map</b> in the green ring (150 to 300 m from you) to place your decoy. <button class="btn soft slim" id="decoyCancel">Cancel</button></div>' : ''}
     ${S.sniff && ts(S.sniff.until) > t ? `<div class="banner sniff">👃 Sniffing <b>${esc((playerById(S.sniff.target) || {}).name || 'ghost')}</b>: <b>${SNIFF_LEVELS[S.sniff.level] || ''}</b> · <span data-t="sniff">${fmt((ts(S.sniff.until) - t) / 1000)}</span></div>` : ''}
     ${me.team === 'ghost' && S.sniffed_until && ts(S.sniffed_until) > t ? '<div class="banner warn">👃 <b>A hunter is sniffing you!</b> They can tell if they are getting warmer. Keep moving.</div>' : ''}
+    ${me.team === 'hunter' && S.someone_near ? '<div class="banner near" id="nearBadge">👀 <b>Someone is close.</b> A ghost is within 50 m.</div>' : ''}
     ${me.team === 'ghost' && S.last_seen ? `<div class="banner soft">Hunters last saw you ${fmt((t - ts(S.last_seen.at)) / 1000)} ago</div>` : ''}
     <div class="hud-actions">
       ${me.team === 'hunter' ? '<button class="btn hot" id="gCatch">I caught someone</button><button class="btn soft slim" id="gHints">Hints</button>' : ''}
@@ -652,6 +667,12 @@ function powersBox(isHost, g) {
   if (g.mode !== 'quick') return '<p class="small">⚡ <b>Powers are on.</b> Every player can use each power once: Decoy and Vanish for ghosts, Radar scan and Sniff for hunters.</p>';
   if (!isHost) return `<p class="pill rules-pill">Powers: <b>${g.powers_on ? 'on' : 'off'}</b></p>`;
   return `<label class="toggle"><input type="checkbox" id="powersOn" ${g.powers_on ? 'checked' : ''}> <span><b>⚡ Powers</b> · Radar scan and Sniff for hunters, once each</span></label>`;
+}
+
+// Heartbeat always runs for ghosts. The host can also let hunters feel a ghost nearby.
+function senseBox(isHost, g) {
+  if (!isHost) return g.hunter_sense ? '<p class="pill rules-pill">👀 Hunters get a <b>someone is close</b> alert</p>' : '';
+  return `<label class="toggle"><input type="checkbox" id="hunterSense" ${g.hunter_sense ? 'checked' : ''}> <span><b>👀 Hunter sense</b> · hunters get a "someone is close" alert when a ghost is within 50 m. Ghosts always feel a heartbeat when a hunter is near.</span></label>`;
 }
 
 function openMenu() {
