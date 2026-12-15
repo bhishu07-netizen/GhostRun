@@ -38,6 +38,7 @@ The profile (name, avatar, birth year) stays on the phone (`gr.profile`). The se
 | `pings` | each ping's ghost-position `snapshot` (`kind`: `ping` or `penalty`) | snapshots blanked at game end |
 | `hints` | photo hint due per ghost per ping: `deadline`, `photo` (JPEG data URL), `penalized` | wiped at game end |
 | `catches` | hunter's claim on a ghost: `pending → confirmed / rejected` | with its game |
+| `powers_used` | one row per player per power used: when, the sniff target, the decoy spot until it's used | the decoy spot is wiped when used and at game end; rows go with the game |
 | `push_subs` | a device's push subscription (endpoint and keys) linked to a player and game | deleted when the game ends or the player leaves |
 | `push_outbox` | alerts waiting to be sent, one row per device | deleted as they're sent; dropped after 10 minutes |
 
@@ -78,6 +79,17 @@ On no, the hunter gets an "escaped" toast and must wait 30 s before claiming the
 - **On leaving the zone:** a ghost gets an alert ("You left the play zone"), and the app shows a banner with a 30-second countdown.
 - **The penalty:** after the head start, a ghost who stays out 30 seconds is revealed to hunters as a `zone` ping. It repeats at most once a minute while they stay out, and hunters get a toast and alert, and a "left the zone" marker.
 - **Server:** `_zone_check` runs inside `_tick`, and `players.out_since` tracks when each ghost left.
+
+**Powers** (`use_power`, `set_powers`, table `powers_used`):
+- **Once each:** every player can use each power once per game, enforced by the table's primary key `(player_id, power)`. A ghost who is caught and becomes a hunter can still use the hunter powers once each.
+- **Ghost powers:**
+  - **Decoy:** the ghost taps a spot 150–300 m from their real fix, and the server checks the distance. At the next scheduled ping, `_tick` puts that spot in the ghost's snapshot entry. The picked spot is wiped once used and at game end.
+  - **Vanish:** at the next ping, the ghost's entry is replaced by `{vanished: true}`, so hunters only learn that someone vanished. That ghost owes no photo hint for that ping.
+- **Hunter powers** (only after the head start):
+  - **Radar scan:** writes a `radar` ping with a 250 m circle per ghost. The centre is moved a random distance (up to 250 m) in a random direction, so only the centre is ever sent and the real spot is somewhere inside. Ghosts' "last seen" ignores radar pings.
+  - **Sniff:** for 30 s, `get_state` gives that hunter `burning` / `hot` / `warm` / `cold` for one ghost (under 50 / 150 / 400 m), never a distance. The ghost gets `sniffed_until` and an alert.
+- **Announcements:** every use pushes "Someone used <power>!" to the whole game, and `power_events` (power and time only, no player) drives the in-app toast.
+- **Quick mode:** powers are off by default (`games.powers`), and the host can turn them on in the lobby. Ghost powers need pings, so in Quick mode only the hunter powers can be used. The other modes always have powers.
 
 **Catching up close.** If both the hunter's and the ghost's phones sent a fix in the last minute, `report_catch` requires them to be within 60 m plus both GPS accuracies (each capped at 50 m). Otherwise it says how far apart they are. Without fresh fixes the catch goes through as before, and the ghost still confirms it.
 
@@ -156,5 +168,5 @@ A website can't track location in the background. Instead, ghosts can lock their
 
 ## 11. Testing
 
-- `npm run build && npx vite preview --port 4173 &` then `npm run test:e2e`: two simulated phones play a full Endless game against an in-memory copy of the server rules. It covers profile and age gate, lobby, head start, ping, photo hint, rejected and confirmed catch, results, leave, a third phone with location denied (hunter + ghost warnings, still gets photo hint), JS errors, last-position memory, a phone in London hosting a game, alerts, the play zone (setting it, warning outside, clearing back inside), custom rules (saved, shown to players, 2-minute head start) the zone shrinking at a ping, rematch, invite links, the Reconnecting pill, the map buttons (satellite, North up, centre on me, following during a game), and phone-width overflow. 93 checks.
+- `npm run build && npx vite preview --port 4173 &` then `npm run test:e2e`: two simulated phones play a full Endless game against an in-memory copy of the server rules. It covers profile and age gate, lobby, head start, ping, photo hint, rejected and confirmed catch, results, leave, a third phone with location denied (hunter + ghost warnings, still gets photo hint), powers (Vanish, Radar, Sniff), JS errors, last-position memory, a phone in London hosting a game, alerts, the play zone (setting it, warning outside, clearing back inside), custom rules (saved, shown to players, 2-minute head start) the zone shrinking at a ping, rematch, invite links, the Reconnecting pill, the map buttons (satellite, North up, centre on me, following during a game), and phone-width overflow. 106 checks.
 - The server functions were play-tested inside rolled-back transactions on the live database: auth, guards, pings, penalties, catches, win conditions, data wiping, the hardening fixes, no-GPS snapshots and cron-driven pings and time-up.

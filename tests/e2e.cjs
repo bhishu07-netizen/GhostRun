@@ -22,8 +22,16 @@ function tick(g) {
   if (g.ends_at && Date.now() >= +new Date(g.ends_at)) return end(g, 'ghosts');
   if (g.next_ping_at && Date.now() >= +new Date(g.next_ping_at)) {
     g.ping_seq++;
-    g.pings.unshift({ seq: g.ping_seq, kind: 'ping', created_at: nowIso(), snapshot: gp(g).filter((p) => p.team === 'ghost').map((p) => { const l = g.locs[p.id]; return l ? { id: p.id, ...l, no_gps: Date.now() - +new Date(l.at) > 120000 } : { id: p.id, lat: null, lng: null, at: null, no_gps: true }; }) });
-    gp(g).filter((p) => p.team === 'ghost').forEach((p) => g.hints.push({ player: p.id, seq: g.ping_seq, deadline: new Date(Date.now() + 60000).toISOString(), photo: null }));
+    let snap = (gp(g).filter((p) => p.team === 'ghost').map((p) => { const l = g.locs[p.id]; return l ? { id: p.id, ...l, no_gps: Date.now() - +new Date(l.at) > 120000 } : { id: p.id, lat: null, lng: null, at: null, no_gps: true }; }));
+    const waiting = (g.used || []).filter((u) => !u.consumed && (u.power === 'decoy' || u.power === 'vanish') && players[u.player] && players[u.player].team === 'ghost');
+    const gone = new Set();
+    waiting.forEach((u) => {
+      u.consumed = true;
+      if (u.power === 'decoy') snap = snap.map((e) => (e.id === u.player ? { ...e, lat: u.lat, lng: u.lng, acc: 12, at: nowIso() } : e));
+      else { snap = snap.filter((e) => e.id !== u.player).concat([{ vanished: true }]); gone.add(u.player); }
+    });
+    g.pings.unshift({ seq: g.ping_seq, kind: 'ping', created_at: nowIso(), snapshot: snap });
+    gp(g).filter((p) => p.team === 'ghost' && !gone.has(p.id)).forEach((p) => g.hints.push({ player: p.id, seq: g.ping_seq, deadline: new Date(Date.now() + 60000).toISOString(), photo: null }));
     g.next_ping_at = new Date(Date.now() + interval(g) * 60000).toISOString();
     if ((g.rules || {}).shrink && g.zone && g.zone.r > 100) g.zone = { ...g.zone, r: Math.max(100, Math.round(g.zone.r * 0.8)) };
   }
@@ -47,20 +55,33 @@ const api = {
     const ng = games[r.game_id]; ng.rules = g.rules; ng.zone = g.zone ? { ...g.zone, r: g.zone_start || g.zone.r } : null;
     g.rematch_code = ng.code; return r;
   },
+  set_powers(a) { const me = auth(a); const g = games[me.game]; if (g.mode !== 'quick') throw err('Powers are always on in this mode.'); g.powers = !!a.p_on; },
+  use_power(a) {
+    const me = auth(a); const g = games[me.game]; g.used = g.used || [];
+    const team = { decoy: 'ghost', vanish: 'ghost', radar: 'hunter', sniff: 'hunter' }[a.p_power];
+    if (g.status !== 'live') throw err('Powers only work during a game.');
+    if (team !== me.team) throw err('Wrong team.');
+    if (g.used.some((u) => u.player === me.id && u.power === a.p_power)) throw err('You already used it.');
+    if (team === 'hunter' && Date.now() < +new Date(g.hunt_starts_at)) throw err('Wait for the head start to end.');
+    g.used.push({ player: me.id, power: a.p_power, at: nowIso(), target: a.p_target, lat: a.p_lat, lng: a.p_lng });
+    if (a.p_power === 'radar') g.pings.unshift({ seq: g.ping_seq, kind: 'radar', created_at: nowIso(), snapshot: gp(g).filter((x) => x.team === 'ghost' && g.locs[x.id]).map((x) => ({ id: x.id, lat: g.locs[x.id].lat + 0.001, lng: g.locs[x.id].lng, r: 250 })) });
+  },
   set_rules(a) { const me = auth(a); const g = games[me.game]; if (g.host_id !== me.id) throw err('Only the host can change the rules.'); if (g.status !== 'lobby') throw err('locked'); g.rules = { head: a.p_head, len: a.p_len, ping: a.p_ping, shrink: !!a.p_shrink }; },
   set_zone(a) { const me = auth(a); const g = games[me.game]; if (g.host_id !== me.id) throw err('Only the host can set the play zone.'); if (g.status !== 'lobby') throw err('The play zone is locked once the game starts.'); g.zone = a.p_radius == null ? null : { lat: a.p_lat, lng: a.p_lng, r: a.p_radius }; },
   save_push(a) { const me = auth(a); if (!/^https:\/\//.test(a.p_sub && a.p_sub.endpoint)) throw err('bad sub'); pushSubs.set(a.p_sub.endpoint, me.id); },
   leave_game(a) { const me = auth(a); delete players[me.id]; const g = games[me.game]; if (g.host_id === me.id) { const n = gp(g)[0]; g.host_id = n && n.id; } if (g.status === 'live') tick(g); },
   get_state(a) {
     const me = auth(a); const g = games[me.game]; tick(g);
-    const res = { now: nowIso(), game: { id: g.id, code: g.code, mode: g.mode, status: g.status, host_id: g.host_id, started_at: g.started_at, hunt_starts_at: g.hunt_starts_at, ends_at: g.ends_at, next_ping_at: g.next_ping_at, catches: g.catches, ping_seq: g.ping_seq, winner: g.winner, rematch_code: g.rematch_code || null, interval_min: g.mode === 'quick' || g.status === 'lobby' ? null : interval(g), zone: g.zone || null, rules: { head: null, len: null, ping: null, shrink: false, ...(g.rules || {}) } },
+    const res = { now: nowIso(), game: { id: g.id, code: g.code, mode: g.mode, status: g.status, host_id: g.host_id, started_at: g.started_at, hunt_starts_at: g.hunt_starts_at, ends_at: g.ends_at, next_ping_at: g.next_ping_at, catches: g.catches, ping_seq: g.ping_seq, winner: g.winner, rematch_code: g.rematch_code || null, powers_on: g.powers == null ? g.mode !== 'quick' : g.powers, power_events: (g.used || []).filter((u) => Date.now() - +new Date(u.at) < 120000).map((u) => ({ power: u.power, at: u.at })), interval_min: g.mode === 'quick' || g.status === 'lobby' ? null : interval(g), zone: g.zone || null, rules: { head: null, len: null, ping: null, shrink: false, ...(g.rules || {}) } },
+      my_powers: (g.used || []).filter((u) => u.player === me.id).map((u) => u.power),
       me: { id: me.id, name: me.name, avatar: me.avatar, team: me.team, out_since: me.out_since || null },
       players: gp(g).map((p) => ({ id: p.id, name: p.name, avatar: p.avatar, team: p.team, caught: !p.alive, caught_by: p.caught_by || null, online: true })),
       teammates: gp(g).filter((p) => p.team === me.team && p.id !== me.id && g.locs[p.id]).map((p) => ({ id: p.id, ...g.locs[p.id] })) };
     if (me.team === 'hunter') Object.assign(res, { pings: g.pings.slice(0, 6), photos: g.hints.filter((h) => h.photo && (!a.p_photos_since || h.uploaded_at > a.p_photos_since)).map((h) => ({ player_id: h.player, seq: h.seq, photo: h.photo, uploaded_at: h.uploaded_at })), my_claims: g.catchesList.filter((c) => c.hunter === me.id).map((c) => ({ id: c.id, ghost_id: c.ghost, status: c.status })),
+      sniff: (() => { const u = (g.used || []).find((x) => x.power === 'sniff' && x.player === me.id && Date.now() - +new Date(x.at) < 30000); return u ? { target: u.target, level: 'hot', until: new Date(+new Date(u.at) + 30000).toISOString() } : null; })(),
       ghost_gps: g.status === 'live' && Date.now() >= +new Date(g.hunt_starts_at) ? gp(g).filter((p) => p.team === 'ghost').map((p) => ({ id: p.id, age_s: g.locs[p.id] ? Math.floor((Date.now() - +new Date(g.locs[p.id].at)) / 1000) : null })) : [] });
     else { const ls = g.pings.flatMap((p) => p.snapshot).find((s) => s.id === me.id && s.lat != null); const hd = g.hints.find((h) => h.player === me.id && !h.photo && Date.now() < +new Date(h.deadline)); const cr = g.catchesList.filter((c) => c.ghost === me.id && c.status === 'pending').pop();
-      Object.assign(res, { last_seen: ls || null, hint_due: hd ? { seq: hd.seq, deadline: hd.deadline } : null, catch_request: cr ? { id: cr.id, hunter_id: cr.hunter } : null }); }
+      Object.assign(res, { last_seen: ls || null, hint_due: hd ? { seq: hd.seq, deadline: hd.deadline } : null, catch_request: cr ? { id: cr.id, hunter_id: cr.hunter } : null, sniffed_until: (() => { const u = (g.used || []).find((x) => x.power === 'sniff' && x.target === me.id && Date.now() - +new Date(x.at) < 30000); return u ? new Date(+new Date(u.at) + 30000).toISOString() : null; })() }); }
     return res;
   },
 };
@@ -227,6 +248,28 @@ const results = []; const check = (name, ok, extra = '') => { results.push(`${ok
   check('hunter sees ping marker', (await host.$$('.mk.echo')).length >= 1);
   await host.click('#gHints'); check('hunter sees photo hint', (await host.$$('.hints figure')).length === 1);
   await host.screenshot({ path: OUT + '/05-hunter-hints.png' }); await host.click('#hClose');
+  // powers: the ghost vanishes from the next ping; the host uses radar and sniff
+  check('ghost has a Powers button', await ghost.isVisible('#gPowers'));
+  await ghost.click('#gPowers');
+  check('ghost sees ghost powers only', (await ghost.$$('[data-power="vanish"], [data-power="decoy"]')).length === 2 && !(await ghost.$('[data-power="radar"]')));
+  await ghost.screenshot({ path: OUT + '/05b-powers.png' });
+  await ghost.click('[data-power="vanish"]'); await sleep(3600);
+  check('everyone hears Someone used Vanish', /Someone used Vanish/.test(await host.textContent('#toast')));
+  check('who used it stays secret', !/Riya/.test(await host.textContent('#toast')));
+  const gv = Object.values(games)[0];
+  gv.next_ping_at = new Date(Date.now() - 1000).toISOString(); await sleep(5600);
+  check('hunters told a ghost vanished', /vanished from this ping/.test(await host.textContent('#toast')));
+  const riyaId = gp(gv).find((x) => x.name === 'Riya').id;
+  check('vanished ghost is not in the ping and owes no hint', !gv.pings[0].snapshot.some((e) => e.id === riyaId) && !gv.hints.some((h) => h.player === riyaId && h.seq === gv.ping_seq));
+  await ghost.click('#gPowers');
+  check('Vanish shows as used', /Used/.test(await ghost.textContent('[data-power="vanish"]')));
+  await ghost.click('#pwClose');
+  await host.click('#gPowers'); await host.click('[data-power="radar"]'); await sleep(800);
+  check('radar used once', gv.used.filter((u) => u.power === 'radar').length === 1);
+  await host.click('#gPowers'); await host.click('[data-power="sniff"]'); await host.click('.picklist .pl[data-id="' + riyaId + '"]'); await sleep(3600);
+  check('hunter sees hot/cold, no distance', /Sniffing\s*Riya/.test(await host.textContent('.hud')) && /Hot/.test(await host.textContent('.hud')) && !/\d+\s?m\b/.test(await host.textContent('.banner.sniff')));
+  check('sniffed ghost is warned', /A hunter is sniffing you/.test(await ghost.textContent('.hud')));
+  await host.screenshot({ path: OUT + '/05c-sniff.png' });
   await sleep(Math.max(0, 21500 - (Date.now() - liveAt)));
   check('GPS-off ghost sees location warning', /Your location is off/.test(await dark.textContent('.hud')));
   await dark.screenshot({ path: OUT + '/04c-ghost-nogps.png' });

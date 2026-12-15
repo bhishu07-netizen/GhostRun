@@ -61,6 +61,14 @@ img { max-width: 100%; }
 .toggle { display: flex; gap: 10px; align-items: center; font-size: 14px; line-height: 1.35; cursor: pointer; }
 .toggle input { width: 22px; height: 22px; accent-color: var(--accent); flex: none; }
 .rules-pill { font-size: 14px; }
+.powers { display: flex; flex-direction: column; gap: 10px; }
+.power { display: grid; grid-template-columns: auto 1fr auto; gap: 10px; align-items: center; background: var(--soft); border-radius: 16px; padding: 10px 12px; }
+.power p { margin: 2px 0 0; font-size: 13px; color: var(--muted); line-height: 1.35; }
+.power .picon { font-size: 26px; }
+.power .btn.slim { min-width: 76px; }
+.banner.sniff { background: #FFF1E6 !important; border-color: #FDBA74 !important; }
+.banner.pick { background: #ECFDF3 !important; border-color: #86EFAC !important; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.count { background: var(--accent); color: #fff; border-radius: 999px; padding: 0 7px; font-size: 12px; margin-left: 2px; }
 .zonebox { margin: 0; background: var(--soft); border: 2px solid var(--line); border-radius: 16px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; align-items: stretch; }
 .zonebox p { margin: 0; font-size: 14px; line-height: 1.4; }
 .zone-sizes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
