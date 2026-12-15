@@ -7,12 +7,14 @@ A teardown of the whole system: what runs where, how a game moves from lobby to 
 ```
  Phone (browser)                         Supabase Postgres
  ───────────────                         ─────────────────
- index.html + Vite bundle                 6 tables, RLS on, no policies
+ index.html + Vite bundle                 10 tables, RLS on, no policies
    main.js   screens + game loop   ──►    11+1 SECURITY DEFINER RPCs
    api.js    fetch /rest/v1/rpc/*  ◄──    _tick() advances the game clock
-   map.js    MapLibre + pastel style
+   lazyMap.js loads the map after the first screen
+   map.js    MapLibre + pastel style (own chunk)
    mapControls.js  compass, satellite, centre-on-me
-   camera.js photo hint capture
+   camera.js / replay.js  loaded on demand
+   powers.js, heartbeat.js, arrow.js
         │
         ├─► OpenFreeMap vector tiles (map)
         └─► Esri World Imagery tiles (only while Satellite is on)
@@ -142,6 +144,14 @@ A hunter's live position is never sent to ghosts.
 - **`main.js`**: one file holds every screen. `renderProfile → renderHome → (poll loop) renderLobby / renderLive / renderResults`. Each poll replaces the whole screen with `innerHTML` built from the new state, with every value escaped by `esc()`. `detectEvents(prev, next)` compares two states to trigger the caught splash, the ping buzz and the "escaped" toast. A 1 s ticker updates the `[data-t]` countdowns between polls. `clockOffset` corrects for a wrong phone clock using the server's `now`.
 - **`map.js`**: MapLibre with a globe projection and no area limit, so it works anywhere. On the menus it opens close in (zoom 17, like a maps app) over the player's last known spot (`gr.lastpos`, rounded to about 100 m, stored only on the phone). If location is already allowed, it quietly moves there without a permission prompt; the first "Let's play" tap asks for it. Until it knows where the player is, it opens on Chandigarh University, never on a far-off globe. Buildings rise the first time the map is zoomed in close enough to see them. `setMapType('pastel' | 'satellite')` switches the picture, and `lockNorth` keeps north at the top. `avatarMarker` is an HTML marker with a coloured ring. `circle()` draws the GPS accuracy halo.
 - **`mapControls.js`**: three buttons in the corner, shown on the home screen and during a game. **Compass** switches between *North up* (north always at the top, rotation turned off) and *Default* (turn the map with two fingers); the needle follows the map's bearing. **Satellite** swaps the pastel drawing for Esri photos, keeping the names on top in white. **Centre on me** flies to the player (asking for location if needed) and, during a game, keeps following them until they drag the map away. Choices are remembered on the phone (`gr.northup`, `gr.maptype`). On menu screens the map is padded so the player's spot sits above the card, not behind it. The buttons also expose their state as `data-*` attributes, which the tests read.
+- **Fast loading:**
+  - **Instant first screen:** `index.html` has an inline splash (logo plus "Loading…") that shows before any script runs.
+  - **Small first bundle:** the first script (`main`, about 47 KB, 17 KB gzipped) holds the menus and the game rules UI and draws the profile/home screen at once.
+  - **The map loads after:** MapLibre with `map.js`, `pastelStyle.js` and `mapControls.js` (about 950 KB) is fetched once the first screen is up. `lazyMap.js` hands out a stand-in `map` that queues calls until the real map exists. Game screens (`enterGame`) wait for the map before drawing.
+  - **Code fetched only when needed:** `camera.js` and `replay.js` load on demand; ghosts fetch the camera as soon as a game is live, so it opens fast at a ping.
+  - **Smaller images:** the UI logo is a 6 KB `logo-176.png`, and the other icons were shrunk to 256 colours (about 85% smaller).
+  - **Caching:** fonts are separate files, never inlined into the CSS. Vercel caches the hashed `/assets/*` for a year (`immutable`), and `/a`, `/e` and `/icons` for a day.
+  - No signup: a name, an avatar and a birth year are all it takes.
 - **`pastelStyle.js`**: a hand-written MapLibre style over OpenFreeMap tiles, plus a hidden satellite layer.
 - **`camera.js`**: live back camera through `getUserMedia`, falling back to an `<input capture>` picker. The frame is redrawn on a canvas at no more than 720 px and JPEG quality is lowered until the image is under ~380 KB (the server limit is 400 000 characters).
 - **GPS**: `watchPosition` with high accuracy, sent at most every 5 s. A Wake Lock keeps the screen on during play.
@@ -187,5 +197,5 @@ A website can't track location in the background. Instead, ghosts can lock their
 
 ## 11. Testing
 
-- `npm run build && npx vite preview --port 4173 &` then `npm run test:e2e`: two simulated phones play a full Endless game against an in-memory copy of the server rules. It covers profile and age gate, lobby, head start, ping, photo hint, rejected and confirmed catch, results, leave, a third phone with location denied (hunter + ghost warnings, still gets photo hint), powers (Vanish, Radar, Sniff), the heartbeat (slow, fast, stops) and hunter sense, the match replay and story card, the arrow to the last ping (stays on the ping spot, turns with the compass), JS errors, last-position memory, a phone in London hosting a game, alerts, the play zone (setting it, warning outside, clearing back inside), custom rules (saved, shown to players, 2-minute head start) the zone shrinking at a ping, rematch, invite links, the Reconnecting pill, the map buttons (satellite, North up, centre on me, following during a game), and phone-width overflow. 116 checks.
+- `npm run build && npx vite preview --port 4173 &` then `npm run test:e2e`: two simulated phones play a full Endless game against an in-memory copy of the server rules. It covers profile and age gate, lobby, head start, ping, photo hint, rejected and confirmed catch, results, leave, a third phone with location denied (hunter + ghost warnings, still gets photo hint), powers (Vanish, Radar, Sniff), the heartbeat (slow, fast, stops) and hunter sense, the match replay and story card, the arrow to the last ping (stays on the ping spot, turns with the compass), fast loading (small first script, profile screen shows while the map is held back), JS errors, last-position memory, a phone in London hosting a game, alerts, the play zone (setting it, warning outside, clearing back inside), custom rules (saved, shown to players, 2-minute head start) the zone shrinking at a ping, rematch, invite links, the Reconnecting pill, the map buttons (satellite, North up, centre on me, following during a game), and phone-width overflow. 116 checks.
 - The server functions were play-tested inside rolled-back transactions on the live database: auth, guards, pings, penalties, catches, win conditions, data wiping, the hardening fixes, no-GPS snapshots and cron-driven pings and time-up.

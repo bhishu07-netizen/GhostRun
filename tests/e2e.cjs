@@ -119,6 +119,22 @@ const results = []; const check = (name, ok, extra = '') => { results.push(`${ok
     }); const page = await ctx.newPage(); const errs = []; page.on('pageerror', (e) => errs.push(e.message)); page.on('console', (m) => { if (m.type() === 'error' && !/openfreemap|Failed to load resource|ERR_FAILED|AJAXError/i.test(m.text())) errs.push(m.text()); }); page.errs = errs; return page; };
   const host = await mk(30.7701, 76.5759), ghost = await mk(30.7712, 76.5771), dark = await mk(null);
   const URL = 'http://localhost:4173/';
+  // fast loading: the first screen works before the big map code arrives, and the map follows
+  {
+    const fs = require('fs'), dist = require('path').join(__dirname, '..', 'dist', 'assets');
+    const mainJs = fs.readdirSync(dist).find((f) => /^main-.*\.js$/.test(f));
+    const kb = Math.round(fs.statSync(require('path').join(dist, mainJs)).size / 1024);
+    check('first-screen script is small (map code split off)', kb < 120, `${kb} KB`);
+    const fast = await mk(30.7701, 76.5759); let release; const held = new Promise((r) => { release = r; });
+    await fast.route(/\/assets\/map-[^/]*\.(js|css)$/, async (r) => { await held; r.continue(); });
+    const t0 = Date.now(); await fast.goto(URL, { waitUntil: 'domcontentloaded' }); await fast.waitForSelector('#pGo', { timeout: 5000 });
+    check('profile screen shows while the map is still loading', !(await fast.$('.maplibregl-canvas')), `${Date.now() - t0} ms`);
+    check('no signup needed: just a name and avatar', await fast.isVisible('#pName') && !(await fast.$('input[type=password], input[type=email]')));
+    release(); await fast.waitForSelector('.maplibregl-canvas', { timeout: 8000 }).catch(() => {});
+    check('map loads right after', !!(await fast.$('.maplibregl-canvas')));
+    check('fast page: no JS errors', fast.errs.length === 0, fast.errs.slice(0, 3).join(' | '));
+    await fast.context().close();
+  }
   for (const [pg, name, av] of [[host, 'Bhishu', 'hunter'], [ghost, 'Riya', 'sneak'], [dark, 'Kabir', 'shadow']]) {
     await pg.goto(URL); await pg.waitForSelector('#pGo');
     await pg.click('#pGo'); check(`${name}: empty profile shows error`, await pg.isVisible('#pErr'));

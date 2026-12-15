@@ -24,10 +24,17 @@
     <meta property="og:image:height" content="630" />
     <meta property="og:image:alt" content="Ghostrun logo: a ghost in sunglasses" />
     <meta name="twitter:card" content="summary_large_image" />
+    <!-- shown before any script runs, so the first screen is instant even on a slow phone -->
+    <style>
+      html, body { margin: 0; height: 100%; background: #FBF3FC; }
+      .boot { position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; gap: 14px; font: 600 16px system-ui, sans-serif; color: #6E5F8F; }
+      .boot b { font: italic 900 44px 'Arial Black', system-ui, sans-serif; color: #3B2A6B; letter-spacing: -1px; }
+      .boot img { border-radius: 50%; }
+    </style>
   </head>
   <body>
     <div id="map" role="region" aria-label="Game map"></div>
-    <main id="screen"></main>
+    <main id="screen"><div class="boot"><img src="/icons/logo-176.png" alt="" width="88" height="88"><b>GHOSTRUN</b><span>Loading…</span></div></main>
     <div id="hud" class="hud" hidden></div>
     <div id="modal"></div>
     <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
