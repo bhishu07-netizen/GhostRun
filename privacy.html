@@ -22,7 +22,7 @@
 
       <div class="tldr">
         <p><b>The short version.</b> Ghostrun has no accounts, ads or tracking.</p>
-        <p>Your live location goes only to the players in your game, and only while the game is running. Locations and photo hints are deleted the moment a game ends. Everything else about a game is deleted within 24 hours.</p>
+        <p>Your live location goes only to the players in your game, and only while the game is running. Live locations and photo hints are deleted the moment a game ends. The path you moved along is kept for 24 hours so the players of that game can watch a replay, then deleted with everything else about the game.</p>
       </div>
 
       <h2>Who we are</h2>
@@ -31,7 +31,7 @@
       <h2>What we collect, and why</h2>
       <ul>
         <li><b>Name and avatar.</b> The name you type and the avatar you pick, so other players know who you are. There's no account and no password.</li>
-        <li><b>Live location.</b> Your GPS position and its accuracy, sent about every 5 seconds while a game is live. We keep only your latest position, and only to run the game.</li>
+        <li><b>Live location.</b> Your GPS position and its accuracy, sent about every 5 seconds while a game is live. We keep your latest position to run the game, plus a path of one point about every 10 seconds for the match replay.</li>
         <li><b>Powers you use.</b> Which power you used and when. For a Decoy, the spot you picked on the map; for a Sniff, which ghost you sniffed.</li>
         <li><b>Play zone, if the host sets one.</b> The host's position when they draw the zone becomes its centre. Everyone in that game sees the zone on their map.</li>
         <li><b>Photo hints.</b> When you're a ghost and a ping asks for a hint, you take one photo of the place around you. It is sent only when you tap "Send hint".</li>
@@ -47,6 +47,8 @@
         <li><b>Your teammates</b> see your live position on the map.</li>
         <li><b>Powers:</b> everyone in the game is told a power was used, never who used it. A hunter's Radar scan shows the hunters a rough circle (about 250 m) around each ghost, never the exact spot. A Sniff tells one hunter only "hot" or "cold" for 30 seconds, never a distance. A Decoy shows the hunters the spot the ghost picked instead of their real one.</li>
         <li><b>Heartbeat:</b> our server compares hunters' and ghosts' locations to tell a ghost's phone only how close the nearest hunter is (within 50 m, or within 20 m). If the host turns on hunter sense, hunters are told only that some ghost is within 50 m. Nobody is sent anyone else's location, name or distance for this.</li>
+        <li><b>Match replay:</b> after the game ends, the players of that game (and nobody else) can watch everyone's path from that game played back on a map. A player who leaves a game before it ends is removed from the replay.</li>
+        <li><b>Story card:</b> if you tap "Share story card", your phone makes a picture with names, avatars and game stats (like "survived 47 min" or "3 catches"). It never shows a path or a place. It's only shared if you choose to post or send it.</li>
         <li><b>Hunters</b> see a ghost's position only at a scheduled ping, or as a penalty: when a ghost misses a photo hint, or stays outside the play zone for more than 30 seconds. They also see the ghosts' photo hints.</li>
         <li><b>Ghosts</b> never see the hunters' positions.</li>
         <li>Nobody outside your game can see any of it. We never sell or share your data with anyone.</li>
@@ -54,10 +56,11 @@
 
       <h2>How long we keep it</h2>
       <ul>
-        <li><b>Locations, photo hints and notification addresses</b> are deleted as soon as the game ends. The record of where ghosts were at each ping is wiped at the same time.</li>
+        <li><b>Live locations, photo hints and notification addresses</b> are deleted as soon as the game ends. The record of where ghosts were at each ping is wiped at the same time.</li>
+        <li><b>Paths for the match replay</b> are deleted 24 hours after they were recorded, and straight away if you leave a game before it ends.</li>
         <li><b>Alerts</b> are deleted from our server as soon as they're sent.</li>
         <li><b>If you leave a game</b>, your player record is deleted right away.</li>
-        <li><b>Everything else about a game</b> (names, teams, catches, the play zone) is deleted automatically 24 hours after the game was created.</li>
+        <li><b>Everything else about a game</b> (names, teams, catches, the play zone, the replay) is deleted automatically 24 hours after the game was created.</li>
       </ul>
 
       <h2>What stays on your phone</h2>
