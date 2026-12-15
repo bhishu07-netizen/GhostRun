@@ -51,10 +51,21 @@ export function createMap(onError, start = DEFAULT_VIEW) {
     if (map.getZoom() < 5) { const c = map.getCenter(); map.easeTo({ center: [c.lng + 12, c.lat], duration: 4000, easing: (x) => x }); } // turn the globe
     else if (!map.lockNorth) map.easeTo({ bearing: map.getBearing() + 8, duration: 4000, easing: (x) => x }); // circle the neighbourhood
   };
-  map.on('moveend', spin);
   // "North up" keeps the top of the screen pointing north, whatever moved the camera
   map.lockNorth = false;
-  map.on('moveend', () => { if (map.lockNorth && Math.abs(map.getBearing()) > 0.5) map.easeTo({ bearing: 0, duration: 250 }); });
+  // After a move ends, start at most one follow-up move, on the next tick. Starting a new ease
+  // from inside 'moveend' (or two handlers both starting one) breaks MapLibre 5.2x's animation loop.
+  let followUp = false;
+  map.on('moveend', () => {
+    if (followUp) return;
+    followUp = true;
+    setTimeout(() => {
+      followUp = false;
+      if (map.isMoving()) return;
+      if (map.lockNorth && Math.abs(map.getBearing()) > 0.5) map.easeTo({ bearing: 0, duration: 250 });
+      else spin();
+    }, 0);
+  });
 
   // 'pastel' (our drawn map) or 'satellite' (photos with the names on top)
   map.mapType = 'pastel';

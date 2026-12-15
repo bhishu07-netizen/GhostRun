@@ -124,6 +124,9 @@ img { max-width: 100%; }
 .pl img { width: 36px; height: 36px; border-radius: 50%; flex: 0 0 auto; }
 .pl.mine { border-color: var(--accent); }
 .pl:disabled { cursor: default; opacity: 1; }
+.plrow { display: flex; gap: 4px; align-items: stretch; min-width: 0; }
+.plrow .pl { flex: 1; }
+.pl-x { flex: 0 0 auto; width: 32px; min-height: 44px; border: 0; border-radius: 12px; background: rgba(255, 255, 255, .6); color: var(--muted); font: 700 18px/1 var(--body); }
 .ladder { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
 .ladder span { grid-column: 1 / -1; font-size: 13px; font-weight: 700; }
 .ladder b { background: var(--soft); border-radius: 12px; padding: 6px 2px; text-align: center; font-size: 14px; }
@@ -203,3 +206,4 @@ img { max-width: 100%; }
   background: var(--card); border: 2px solid var(--line); border-radius: 16px; padding: 10px 14px; font-weight: 600; font-size: 15px; box-shadow: 0 6px 20px rgba(59, 42, 107, .14); }
 .maplibregl-ctrl-attrib { font-family: var(--body); }
 @media (prefers-reduced-motion: reduce) { .mk.me img, .splash { animation: none; } }
+.info-sheet p { margin: 0; line-height: 1.45; }

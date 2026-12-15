@@ -257,8 +257,8 @@ function renderLobby() {
   const g = S.game, me = S.me, isHost = g.host_id === me.id;
   const hunters = S.players.filter((p) => p.team === 'hunter'), ghosts = S.players.filter((p) => p.team === 'ghost');
   const n = S.players.length;
-  const list = (arr) => arr.map((p) => `<button class="pl ${p.id === me.id ? 'mine' : ''}" data-id="${p.id}" ${(!isHost && p.id !== me.id) ? 'disabled' : ''}>
-      <img src="/a/${esc(p.avatar)}.png" alt=""><span>${esc(p.id === me.id ? 'You' : p.name)}${p.id === g.host_id ? ' · host' : ''}</span></button>`).join('') || '<p class="muted small">Nobody yet</p>';
+  const list = (arr) => arr.map((p) => `<div class="plrow"><button class="pl ${p.id === me.id ? 'mine' : ''}" data-id="${p.id}" ${(!isHost && p.id !== me.id) ? 'disabled' : ''}>
+      <img src="/a/${esc(p.avatar)}.png" alt=""><span>${esc(p.id === me.id ? 'You' : p.name)}${p.id === g.host_id ? ' · host' : ''}</span></button>${isHost && p.id !== me.id ? `<button class="pl-x" data-kick="${p.id}" aria-label="Remove ${esc(p.name)}">×</button>` : ''}</div>`).join('') || '<p class="muted small">Nobody yet</p>';
   const html = `
     <section class="card sheet">
       <div class="row between">
@@ -277,7 +277,7 @@ function renderLobby() {
         <div class="team hunt"><h3>Hunters · ${hunters.length}</h3>${list(hunters)}</div>
         <div class="team ghost"><h3>Ghosts · ${ghosts.length}</h3>${list(ghosts)}</div>
       </div>
-      <p class="small muted">${isHost ? 'Tap a player to switch their team.' : 'Tap yourself to switch team.'}</p>
+      <p class="small muted">${isHost ? 'Tap a player to switch their team. Don\'t know someone? Tap × to remove them.' : 'Tap yourself to switch team.'}</p>
       ${g.mode === 'quick' ? '<p class="small">Quick mode: 1 minute head start, 15 minutes, no pings. Pure hide and seek.</p>' : ''}
       ${rulesBox(isHost, g)}
       ${zoneBox(isHost, g.zone)}
@@ -311,6 +311,21 @@ function renderLobby() {
     try { await rpc('set_team', { ...auth(), p_target: p.id, p_team: p.team === 'hunter' ? 'ghost' : 'hunter' }); poll(); }
     catch (x) { err.textContent = x.message; err.hidden = false; }
   });
+  screen.querySelectorAll('.pl-x').forEach((b) => b.onclick = () => {
+    const p = playerById(b.dataset.kick); if (!p) return;
+    modal.innerHTML = `<div class="confirm card" role="alertdialog" aria-modal="true">
+      <img src="/a/${esc(p.avatar)}.png" alt="">
+      <h2>Remove ${esc(p.name)}?</h2>
+      <p class="muted">They'll be taken out of this lobby. Only remove people you didn't invite.</p>
+      <div class="row"><button class="btn soft" id="kNo">Cancel</button><button class="btn hot" id="kYes">Remove</button></div>
+    </div>`;
+    modal.querySelector('#kNo').onclick = () => { modal.innerHTML = ''; };
+    modal.querySelector('#kYes').onclick = async () => {
+      modal.innerHTML = '';
+      try { await rpc('kick_player', { ...auth(), p_target: p.id }); poll(); }
+      catch (x) { err.textContent = x.message; err.hidden = false; }
+    };
+  });
   screen.querySelectorAll('.mode').forEach((b) => b.onclick = async () => { await rpc('set_mode', { ...auth(), p_mode: b.dataset.mode }); poll(); });
   const start = screen.querySelector('#lStart');
   if (start) start.onclick = async () => {
@@ -324,7 +339,7 @@ function openPingInfo() {
   const g = S.game, r = rulesOf(g), n = S.players.length;
   const base = n <= 5 ? 15 : n <= 7 ? 20 : 25;
   const ladder = [0, 1, 2, 3].map((c) => Math.max(5, base - 5 * c));
-  modal.innerHTML = `<div class="sheet-modal card" role="dialog" aria-modal="true" aria-label="What are pings?">
+  modal.innerHTML = `<div class="sheet-modal card info-sheet" role="dialog" aria-modal="true" aria-label="What are pings?">
     <h2>What are pings?</h2>
     <p>Hunters can't see ghosts all the time. A <b>ping</b> is the moment the game shows hunters where every ghost is <i>right now</i>. After that, the spots fade as ghosts move.</p>
     <p>At every ping, each ghost also sends a <b>photo hint</b> of where they're hiding.</p>

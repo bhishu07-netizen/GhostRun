@@ -32,6 +32,7 @@ const api = {
   create_game(a) { if (!a.p_age_ok) throw err('13+'); const id = 'g' + seq++; const code = Object.keys(games).length ? Math.random().toString(36).slice(2, 6).toUpperCase().replace(/[^A-Z0-9]/g, 'X').padEnd(4, 'Z') : 'K7QX'; const g = games[id] = { id, code, mode: a.p_mode, status: 'lobby', catches: 0, ping_seq: 0, pings: [], hints: [], locs: {}, catchesList: [] }; const r = newPlayer(g, a.p_name, a.p_avatar, 'hunter'); g.host_id = r.player_id; return r; },
   join_game(a) { const g = Object.values(games).find((x) => x.code === a.p_code); if (!g) throw err('No game with that code.'); if (g.status !== 'lobby') throw err('That game already started.'); return newPlayer(g, a.p_name, a.p_avatar, 'ghost'); },
   set_team(a) { const me = auth(a); players[a.p_target].team = a.p_team; },
+  kick_player(a) { const me = auth(a); const g = games[me.game]; if (g.host_id !== me.id) throw err('Only the host can remove players.'); if (g.status !== 'lobby') throw err('Players can only be removed before the game starts.'); if (a.p_target === me.id) throw err('Use Leave to leave your own game.'); const t = players[a.p_target]; if (t && t.game === g.id) delete players[a.p_target]; },
   set_mode(a) { const me = auth(a); games[me.game].mode = a.p_mode; },
   start_game(a) { const me = auth(a); const g = games[me.game]; g.zone_start = g.zone ? g.zone.r : null; const ps = gp(g); if (!ps.some((p) => p.team === 'hunter') || !ps.some((p) => p.team === 'ghost')) throw err('You need at least 1 hunter and 1 ghost.'); Object.assign(g, { status: 'live', start_players: ps.length, started_at: nowIso(), hunt_starts_at: new Date(Date.now() + (g.mode === 'quick' ? 1 : ((g.rules || {}).head || 5)) * 60000).toISOString(), ends_at: g.mode === 'hour' ? new Date(Date.now() + ((g.rules || {}).len || 60) * 60000).toISOString() : null }); g.next_ping_at = g.mode !== 'quick' ? new Date(Date.now() + interval(g) * 60000).toISOString() : null; },
   update_location(a) { const me = auth(a); const g = games[me.game]; if (g.status === 'live') g.locs[me.id] = { lat: a.p_lat, lng: a.p_lng, acc: a.p_acc, at: nowIso() }; },
@@ -126,7 +127,26 @@ const results = []; const check = (name, ok, extra = '') => { results.push(`${ok
   await dark.fill('#hCode', 'K7QX'); await dark.click('#hJoin'); await dark.waitForSelector('.codebox');
   await sleep(3500);
   check('host lobby lists all 3 players', (await host.$$('.pl')).length === 3);
-  check('lobby shows ping ladder for endless', await host.isVisible('.ladder'));
+  // pings are explained once, behind the small "i", not repeated in the lobby
+  check('lobby no longer repeats the ping ladder', !(await host.isVisible('.ladder')));
+  await host.click('#lInfo'); await host.waitForSelector('#piClose');
+  check('i button explains pings with the ladder', /What are pings/.test(await host.textContent('.sheet-modal')) && await host.isVisible('.sheet-modal .ladder'));
+  await host.screenshot({ path: OUT + '/02a-ping-info.png' });
+  await host.click('#piClose');
+  // a stranger guesses the code: the host can remove them before the game starts
+  const stranger = await mk(30.7705, 76.5762);
+  await stranger.goto(URL); await stranger.waitForSelector('#pGo');
+  await stranger.fill('#pName', 'Stranger'); await stranger.click('[data-av="rebel"]');
+  await stranger.selectOption('#pYear', '2004'); await stranger.click('#pGo');
+  await stranger.fill('#hCode', 'K7QX'); await stranger.click('#hJoin'); await stranger.waitForSelector('.codebox'); await sleep(3500);
+  check('only the host sees remove buttons', (await host.$$('.pl-x')).length === 3 && (await ghost.$$('.pl-x')).length === 0);
+  const sid = Object.values(players).find((p) => p.name === 'Stranger').id;
+  await host.click(`[data-kick="${sid}"]`); await host.waitForSelector('#kYes');
+  check('remove asks to confirm', /Remove Stranger/.test(await host.textContent('.confirm')));
+  await host.click('#kYes'); await sleep(3500);
+  check('removed player is gone from the lobby', (await host.$$('.pl')).length === 3 && !players[sid]);
+  check('removed player is sent home', await stranger.isVisible('#hHost'));
+  await stranger.context().close();
   check('ghost sees waiting text', await ghost.isVisible('.waiting'));
   // alerts: offered in the lobby, one tap links this phone to the game
   check('service worker registered', await host.evaluate(() => navigator.serviceWorker.getRegistration().then((r) => !!r)));

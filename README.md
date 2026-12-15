@@ -17,4 +17,4 @@ Real-life manhunt you can play anywhere in the world: a campus, a neighbourhood,
 ## Privacy
 Locations and photo hints are deleted when a game ends; whole games are deleted after 24 hours. Players must be 13+.
 
-Built by Bhavishay Mehendiratta. Developed with help from Claude (Anthropic).
+Built by Bhavishay Mehndiratta. Developed with help from Claude (Anthropic).
