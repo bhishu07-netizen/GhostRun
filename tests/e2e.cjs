@@ -10,7 +10,7 @@ const interval = (g) => (g.rules || {}).ping || Math.max(5, (g.start_players <= 
 function auth(a) { const p = players[a.p_player]; if (!p || p.secret !== a.p_secret) throw err('not allowed'); return p; }
 function newPlayer(g, name, avatar, team) { const id = 'p' + seq++; players[id] = { id, secret: 's' + id, game: g.id, name, avatar, team, alive: true, joined: seq }; return { player_id: id, secret: 's' + id, game_id: g.id, code: g.code }; }
 const gp = (g) => Object.values(players).filter((p) => p.game === g.id);
-function end(g, w) { if (g.status !== 'live') return; g.status = 'ended'; g.winner = w; g.next_ping_at = null; g.hints = []; g.locs = {}; }
+function end(g, w) { if (g.status !== 'live') return; g.status = 'ended'; g.ended_at = nowIso(); g.winner = w; g.next_ping_at = null; g.hints = []; g.locs = {}; }
 const distM = (a, b) => { const r = (d) => d * Math.PI / 180; const h = Math.sin(r(b.lat - a.lat) / 2) ** 2 + Math.cos(r(a.lat)) * Math.cos(r(b.lat)) * Math.sin(r(b.lng - a.lng) / 2) ** 2; return 2 * 6371000 * Math.asin(Math.sqrt(h)); };
 function buzzLevel(g, me, team) { const a = g.locs[me.id]; if (!a || Date.now() - +new Date(a.at) > 60000) return 0; let lv = 0; for (const p of gp(g)) { if (p.team !== team || !p.alive) continue; const b = g.locs[p.id]; if (!b || Date.now() - +new Date(b.at) > 60000) continue; const d = distM(a, b); lv = Math.max(lv, d <= 20 ? 2 : d <= 50 ? 1 : 0); } return lv; }
 function tick(g) {
@@ -43,9 +43,11 @@ const api = {
   set_team(a) { const me = auth(a); players[a.p_target].team = a.p_team; },
   set_mode(a) { const me = auth(a); games[me.game].mode = a.p_mode; },
   start_game(a) { const me = auth(a); const g = games[me.game]; g.zone_start = g.zone ? g.zone.r : null; const ps = gp(g); if (!ps.some((p) => p.team === 'hunter') || !ps.some((p) => p.team === 'ghost')) throw err('You need at least 1 hunter and 1 ghost.'); Object.assign(g, { status: 'live', start_players: ps.length, started_at: nowIso(), hunt_starts_at: new Date(Date.now() + (g.mode === 'quick' ? 1 : ((g.rules || {}).head || 5)) * 60000).toISOString(), ends_at: g.mode === 'hour' ? new Date(Date.now() + ((g.rules || {}).len || 60) * 60000).toISOString() : null }); g.next_ping_at = g.mode !== 'quick' ? new Date(Date.now() + interval(g) * 60000).toISOString() : null; },
-  update_location(a) { const me = auth(a); const g = games[me.game]; if (g.status === 'live') g.locs[me.id] = { lat: a.p_lat, lng: a.p_lng, acc: a.p_acc, at: nowIso() }; },
+  update_location(a) { const me = auth(a); const g = games[me.game]; if (g.status === 'live') { g.locs[me.id] = { lat: a.p_lat, lng: a.p_lng, acc: a.p_acc, at: nowIso() }; (g.tracks = g.tracks || []).push({ player: me.id, at: Date.now(), lat: a.p_lat, lng: a.p_lng }); } },
+  get_replay(a) { const me = auth(a); const g = games[me.game]; if (g.status !== 'ended') throw err('The replay is ready when the game ends.'); const st = +new Date(g.started_at);
+    return { started_at: g.started_at, hunt_starts_at: g.hunt_starts_at, ended_at: g.ended_at, winner: g.winner, mode: g.mode, players: gp(g).map((p) => ({ id: p.id, name: p.name, avatar: p.avatar, start_team: p.caught_at ? 'ghost' : p.team, caught_at: p.caught_at || null, caught_by: p.caught_by || null, catches: gp(g).filter((q) => q.caught_by === p.id).length, path: (g.tracks || []).filter((t) => t.player === p.id).map((t) => [Math.round((t.at - st) / 1000), t.lat, t.lng]) })) }; },
   report_catch(a) { const me = auth(a); const g = games[me.game]; if (Date.now() < +new Date(g.hunt_starts_at)) throw err('Hold on, ghosts still have their head start.'); g.catchesList.push({ id: catchId++, hunter: me.id, ghost: a.p_ghost, status: 'pending', at: Date.now() }); },
-  respond_catch(a) { const me = auth(a); const g = games[me.game]; const c = g.catchesList.find((x) => x.id === a.p_catch && x.ghost === me.id && x.status === 'pending'); if (!c) return; c.status = a.p_accept ? 'confirmed' : 'rejected'; if (a.p_accept) { Object.assign(me, { team: 'hunter', alive: false, caught_by: c.hunter }); g.catches++; tick(g); } },
+  respond_catch(a) { const me = auth(a); const g = games[me.game]; const c = g.catchesList.find((x) => x.id === a.p_catch && x.ghost === me.id && x.status === 'pending'); if (!c) return; c.status = a.p_accept ? 'confirmed' : 'rejected'; if (a.p_accept) { Object.assign(me, { team: 'hunter', alive: false, caught_by: c.hunter, caught_at: nowIso() }); g.catches++; tick(g); } },
   upload_hint(a) { const me = auth(a); const g = games[me.game]; const h = g.hints.find((x) => x.player === me.id && x.seq === a.p_seq && !x.photo); if (!/^data:image\/jpeg;base64,/.test(a.p_photo) || a.p_photo.length > 400000) throw err('Photo must be a JPEG under 300 KB.'); if (!h) throw err('Too late'); h.photo = a.p_photo; h.uploaded_at = nowIso(); },
   end_game(a) { const me = auth(a); end(games[me.game], 'ghosts'); },
   rematch(a) {
@@ -104,6 +106,7 @@ const results = []; const check = (name, ok, extra = '') => { results.push(`${ok
   const browser = await chromium.launch();
   const mk = async (lat, lng, device = 'Pixel 7') => { const ctx = await browser.newContext({ ...devices[device], ...(lat ? { geolocation: { latitude: lat, longitude: lng, accuracy: 10 }, permissions: ['geolocation'] } : { permissions: [] }) }); await wire(ctx);
     // headless Chromium has no push service: fake the permission prompt and the subscription
+    await ctx.addInitScript(() => { window.__shared = null; navigator.canShare = (d) => !!(d && d.files); navigator.share = async (d) => { const f = d.files && d.files[0]; const b = f ? await createImageBitmap(f) : null; window.__storyUrl = f ? await new Promise((r) => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(f); }) : null; window.__shared = { name: f && f.name, type: f && f.type, size: f && f.size, w: b && b.width, h: b && b.height, text: d.text }; }; });
     await ctx.addInitScript(() => { window.__buzz = []; navigator.vibrate = (p) => { window.__buzz.push(p); return true; }; });
     await ctx.addInitScript(() => {
       if (!window.Notification || !window.PushManager) return;
@@ -315,6 +318,29 @@ const results = []; const check = (name, ok, extra = '') => { results.push(`${ok
   check('ghost results: HUNTERS WIN', /HUNTERS WIN/.test(await ghost.textContent('#screen')));
   check('Bloodhound title', /Bloodhound/.test(await host.textContent('#screen')));
   await host.screenshot({ path: OUT + '/07-results.png' });
+  // replay: paths play back on the map, then the results come back
+  await ghost.click('#rReplay'); await ghost.waitForSelector('.replay');
+  check('replay opens over the map', await ghost.isVisible('.replay') && !(await ghost.isVisible('#rMatch')));
+  check('replay shows players on the map', (await ghost.$$('.mk')).length >= 2);
+  const rc1 = await ghost.textContent('#rpClock'); await sleep(2500); const rc2 = await ghost.textContent('#rpClock');
+  check('replay clock moves', rc1 !== rc2, `${rc1} -> ${rc2}`);
+  await ghost.fill('#rpSeek', '1000'); await sleep(300);
+  check('seeking to the end shows the catch', /caught Riya/.test(await ghost.textContent('#rpEvent')));
+  check('replay draws paths', await ghost.evaluate(() => document.querySelectorAll('.maplibregl-canvas').length === 1));
+  await ghost.screenshot({ path: OUT + '/07b-replay.png' });
+  await ghost.click('#rpClose'); await sleep(300);
+  check('closing the replay brings the results back', await ghost.isVisible('#rMatch') && !(await ghost.$('.replay')));
+  // story card: 1080x1920 PNG with stats only
+  await ghost.click('#rStory'); await ghost.waitForFunction(() => window.__shared, null, { timeout: 8000 }).catch(() => {});
+  const sh = await ghost.evaluate(() => window.__shared);
+  const storyUrl = await ghost.evaluate(() => window.__storyUrl);
+  if (storyUrl) require('fs').writeFileSync(OUT + '/07c-story-card.png', Buffer.from(storyUrl.split(',')[1], 'base64'));
+  check('story card is a 1080x1920 PNG', sh && sh.type === 'image/png' && sh.w === 1080 && sh.h === 1920, JSON.stringify(sh && { w: sh.w, h: sh.h, type: sh.type }));
+  check('story card names the Last Ghost', sh && /Riya survived \d+ min as the Last Ghost/.test(sh.text), sh && sh.text);
+  await host.click('#rStory'); await host.waitForFunction(() => window.__shared, null, { timeout: 8000 }).catch(() => {});
+  const hs2 = await host.evaluate(() => window.__shared);
+  check('hunter story card says Bloodhound', hs2 && /Bloodhound: \d+ catch/.test(hs2.text), hs2 && hs2.text);
+  check('story text has no coordinates', !/\d+\.\d{3,}/.test((sh && sh.text) + (hs2 && hs2.text)));
   // rematch: the ghost starts one, the host joins it with one tap
   await ghost.click('#rMatch'); await ghost.waitForSelector('#lLeave');
   check('rematch starter becomes host of a new lobby', await ghost.isVisible('#lStart'));

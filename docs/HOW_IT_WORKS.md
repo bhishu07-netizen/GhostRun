@@ -39,6 +39,7 @@ The profile (name, avatar, birth year) stays on the phone (`gr.profile`). The se
 | `hints` | photo hint due per ghost per ping: `deadline`, `photo` (JPEG data URL), `penalized` | wiped at game end |
 | `catches` | hunter's claim on a ghost: `pending → confirmed / rejected` | with its game |
 | `powers_used` | one row per player per power used: when, the sniff target, the decoy spot until it's used | the decoy spot is wiped when used and at game end; rows go with the game |
+| `tracks` | one point per player about every 10 s during a live game (lat, lng, time) for the match replay | deleted 24 h after recording, or with the player if they leave early |
 | `push_subs` | a device's push subscription (endpoint and keys) linked to a player and game | deleted when the game ends or the player leaves |
 | `push_outbox` | alerts waiting to be sent, one row per device | deleted as they're sent; dropped after 10 minutes |
 
@@ -96,6 +97,13 @@ On no, the hunter gets an "escaped" toast and must wait 30 s before claiming the
 - **On the phone** (`src/heartbeat.js`): level 1 buzzes a slow lub-dub, level 2 a fast one, only while the page is on screen. A beating heart badge shows on every phone. Phones that can't vibrate (iPhone) also play a soft thump through WebAudio, once the player has tapped the screen.
 - **Hunter sense** (off by default): the host can turn it on in the lobby. Hunters then get `someone_near: true` when any ghost is within 50 m, with no name, direction or distance.
 - **Standing still:** a phone that doesn't move may stop reporting fixes, so the app re-sends the last fix every 15 s while it is under 90 s old.
+
+**Match replay and story card** (`get_replay`, table `tracks`, `src/replay.js`):
+- **Recording:** `update_location` (which now rejects out-of-range or NaN coordinates) also writes one `tracks` point per player at most every 10 s, only while the game is live.
+- **Who sees it:** `get_replay` only works once the game has ended, and only with that game's player secret. It returns each remaining player's path as `[seconds from start, lat, lng]` (thinned to about 300 points), their starting team, when and by whom they were caught, and their catch count.
+- **Deleting:** `_tick_all` deletes points older than 24 h, and the game's own 24 h cleanup removes the rest. A player who leaves before the end is deleted, and their path with them.
+- **Playback:** about 25 s, with a seek bar. Paths turn pink when a ghost is caught, and catches show as events.
+- **Story card:** drawn on a 1080x1920 canvas on the phone with stats only: winner, players, minutes, catches, your headline ("survived 47 min as the Last Ghost", "Bloodhound: 3 catches") and up to two highlights. It never shows a path or a map. It is shared through the share sheet, or downloaded where sharing files isn't supported.
 
 **Catching up close.** If both the hunter's and the ghost's phones sent a fix in the last minute, `report_catch` requires them to be within 60 m plus both GPS accuracies (each capped at 50 m). Otherwise it says how far apart they are. Without fresh fixes the catch goes through as before, and the ghost still confirms it.
 
@@ -174,5 +182,5 @@ A website can't track location in the background. Instead, ghosts can lock their
 
 ## 11. Testing
 
-- `npm run build && npx vite preview --port 4173 &` then `npm run test:e2e`: two simulated phones play a full Endless game against an in-memory copy of the server rules. It covers profile and age gate, lobby, head start, ping, photo hint, rejected and confirmed catch, results, leave, a third phone with location denied (hunter + ghost warnings, still gets photo hint), powers (Vanish, Radar, Sniff), the heartbeat (slow, fast, stops) and hunter sense, JS errors, last-position memory, a phone in London hosting a game, alerts, the play zone (setting it, warning outside, clearing back inside), custom rules (saved, shown to players, 2-minute head start) the zone shrinking at a ping, rematch, invite links, the Reconnecting pill, the map buttons (satellite, North up, centre on me, following during a game), and phone-width overflow. 116 checks.
+- `npm run build && npx vite preview --port 4173 &` then `npm run test:e2e`: two simulated phones play a full Endless game against an in-memory copy of the server rules. It covers profile and age gate, lobby, head start, ping, photo hint, rejected and confirmed catch, results, leave, a third phone with location denied (hunter + ghost warnings, still gets photo hint), powers (Vanish, Radar, Sniff), the heartbeat (slow, fast, stops) and hunter sense, the match replay and story card, JS errors, last-position memory, a phone in London hosting a game, alerts, the play zone (setting it, warning outside, clearing back inside), custom rules (saved, shown to players, 2-minute head start) the zone shrinking at a ping, rematch, invite links, the Reconnecting pill, the map buttons (satellite, North up, centre on me, following during a game), and phone-width overflow. 116 checks.
 - The server functions were play-tested inside rolled-back transactions on the live database: auth, guards, pings, penalties, catches, win conditions, data wiping, the hardening fixes, no-GPS snapshots and cron-driven pings and time-up.

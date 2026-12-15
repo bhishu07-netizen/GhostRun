@@ -10,6 +10,7 @@ import { openCamera } from './camera.js';
 import { registerWorker, alertState, turnOnAlerts, linkToGame } from './push.js';
 import { POWERS, SNIFF_LEVELS, powerBlocked, powersLeft } from './powers.js';
 import { setHeartbeat } from './heartbeat.js';
+import { playReplay, shareStoryCard } from './replay.js';
 
 const AVATARS = [
   ['hunter', 'The Hunter'], ['ghost', 'The Ghost'], ['runner', 'The Runner'], ['spotter', 'The Spotter'],
@@ -100,6 +101,7 @@ function renderProfile() {
 
 // ------------------------------------------------------------------ home
 function renderHome() {
+  screen.hidden = false; document.querySelector('.replay')?.remove();
   stopPolling(); setHeartbeat(0); hud.hidden = true; clearGameMap(); map.setOrbit(true);
   const p = profile.get();
   let mode = 'hour';
@@ -827,6 +829,10 @@ function renderResults() {
         ${survivors.map((p) => `<div class="title blue"><img src="/a/${esc(p.avatar)}.png" alt=""><span><b>Last Ghost</b>${esc(p.name)} was never caught</span></div>`).join('')}
         ${top ? `<div class="title pink"><img src="/a/${esc(top.avatar)}.png" alt=""><span><b>Bloodhound</b>${esc(top.name)} · ${counts[topId]} catch${counts[topId] === 1 ? '' : 'es'}</span></div>` : ''}
       </div>
+      <div class="replay-actions">
+        <button class="btn soft" id="rReplay">▶ Watch replay</button>
+        <button class="btn soft" id="rStory">📸 Share story card</button>
+      </div>
       <button class="btn primary" id="rMatch"></button>
       <button class="btn soft" id="rHome">Back home</button>
       <p class="err" id="rErr" hidden></p>
@@ -838,7 +844,30 @@ function renderResults() {
     catch (x) { const er = screen.querySelector('#rErr'); er.textContent = x.message; er.hidden = false; e.target.disabled = false; }
   };
   screen.querySelector('#rHome').onclick = () => { resultsFor = null; stopPolling(); session.clear(); renderHome(); };
+  const er = screen.querySelector('#rErr');
+  const getReplay = async () => {
+    if (replayData && replayData.for === g.id) return replayData.data;
+    const data = await rpc('get_replay', auth());
+    replayData = { for: g.id, data };
+    return data;
+  };
+  screen.querySelector('#rReplay').onclick = async (e) => {
+    e.target.disabled = true;
+    try {
+      const data = await getReplay();
+      screen.hidden = true; map.setOrbit(false);
+      playReplay({ map, data, onClose: () => { screen.hidden = false; map.setOrbit(true); map.flyTo(homeView()); } });
+    } catch (x) { er.textContent = x.message; er.hidden = false; }
+    e.target.disabled = false;
+  };
+  screen.querySelector('#rStory').onclick = async (e) => {
+    e.target.disabled = true;
+    try { const how = await shareStoryCard(await getReplay(), S.me.id); if (how === 'downloaded') toast('Story card saved. Post it to your story!'); }
+    catch (x) { er.textContent = x.message; er.hidden = false; }
+    e.target.disabled = false;
+  };
 }
+let replayData = null;
 function updateRematch() {
   const b = screen.querySelector('#rMatch');
   if (!b || b.disabled) return;
