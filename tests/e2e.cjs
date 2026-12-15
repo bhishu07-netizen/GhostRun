@@ -257,6 +257,22 @@ const results = []; const check = (name, ok, extra = '') => { results.push(`${ok
   check('photo hint uploaded', g.hints.some((h) => h.photo), fallbackShown ? 'file fallback' : 'live cam');
   await sleep(3500);
   check('hunter sees ping marker', (await host.$$('.mk.echo')).length >= 1);
+  // arrow: points to the ghost's last ping spot, never to where the ghost is now
+  check('hunter gets an arrow to the last ping', await host.isVisible('.arrow') && /Riya's last ping/.test(await host.textContent('.arrow')));
+  check('ghost has no arrow', !(await ghost.isVisible('.arrow')));
+  const a1 = await host.textContent('#arrowInfo');
+  check('arrow shows the distance to the ping spot (~170 m)', /^1[5-9]\d m/.test(a1), a1);
+  check('arrow is aimed (map-relative without a compass)', (await host.getAttribute('.arrow', 'data-deg')) !== '' && /map/.test(a1));
+  await ghost.context().setGeolocation({ latitude: 30.7760, longitude: 76.5800, accuracy: 10 }); await sleep(6500);
+  const a2 = await host.textContent('#arrowInfo');
+  check('arrow ignores where the ghost goes after the ping', a2.split(' · ')[0] === a1.split(' · ')[0], `${a1} -> ${a2}`);
+  await ghost.context().setGeolocation({ latitude: 30.7712, longitude: 76.5771, accuracy: 10 });
+  const d1 = await host.getAttribute('.arrow', 'data-deg');
+  await host.evaluate(() => window.dispatchEvent(Object.assign(new Event('deviceorientation'), { alpha: 270, absolute: true })));
+  await sleep(200);
+  const d2 = await host.getAttribute('.arrow', 'data-deg');
+  check('arrow turns with the phone compass', d1 !== d2 && !/map/.test(await host.textContent('#arrowInfo')), `${d1} -> ${d2}`);
+  await host.screenshot({ path: OUT + '/05a-arrow.png' });
   await host.click('#gHints'); check('hunter sees photo hint', (await host.$$('.hints figure')).length === 1);
   await host.screenshot({ path: OUT + '/05-hunter-hints.png' }); await host.click('#hClose');
   // powers: the ghost vanishes from the next ping; the host uses radar and sniff
