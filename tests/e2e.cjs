@@ -1,6 +1,8 @@
 // End-to-end play-test: two phones (host hunter + ghost) against an in-memory copy of the server rules.
 // Run: npm run build && npx vite preview --port 4173 & node tests/e2e.cjs   (needs `playwright` installed)
 const { chromium, devices } = require('playwright');
+// a desktop-width look at a screen, then back to the phone size
+async function wide(pg, name) { const v = pg.viewportSize(); await pg.setViewportSize({ width: 1440, height: 900 }); await new Promise((r) => setTimeout(r, 900)); await pg.screenshot({ path: OUT + '/' + name }); await pg.setViewportSize(v); await new Promise((r) => setTimeout(r, 400)); }
 const OUT = require('path').join(__dirname, 'screens'); require('fs').mkdirSync(OUT, { recursive: true });
 // ---------- mock backend mirroring the Supabase functions ----------
 const games = {}, players = {}, pushSubs = new Map(); let seq = 1, catchId = 1;
@@ -23,7 +25,7 @@ function tick(g) {
   if (g.ends_at && Date.now() >= +new Date(g.ends_at)) return end(g, 'ghosts');
   if (g.next_ping_at && Date.now() >= +new Date(g.next_ping_at)) {
     g.ping_seq++;
-    let snap = (gp(g).filter((p) => p.team === 'ghost').map((p) => { const l = g.locs[p.id]; return l ? { id: p.id, ...l, no_gps: Date.now() - +new Date(l.at) > 120000 } : { id: p.id, lat: null, lng: null, at: null, no_gps: true }; }));
+    let snap = (gp(g).filter((p) => p.team === 'ghost').map((p) => { const l = g.locs[p.id]; return l ? { id: p.id, ...l, no_gps: Date.now() - +new Date(l.at) > 120000, ...(g.catches === 0 ? { vague: true, r: 200 } : {}) } : { id: p.id, lat: null, lng: null, at: null, no_gps: true }; }));
     const waiting = (g.used || []).filter((u) => !u.consumed && (u.power === 'decoy' || u.power === 'vanish') && players[u.player] && players[u.player].team === 'ghost');
     const gone = new Set();
     waiting.forEach((u) => {
@@ -38,7 +40,7 @@ function tick(g) {
   }
 }
 const api = {
-  create_game(a) { if (!a.p_age_ok) throw err('13+'); const id = 'g' + seq++; const code = Object.keys(games).length ? Math.random().toString(36).slice(2, 6).toUpperCase().replace(/[^A-Z0-9]/g, 'X').padEnd(4, 'Z') : 'K7QX'; const g = games[id] = { id, code, mode: a.p_mode, status: 'lobby', catches: 0, ping_seq: 0, pings: [], hints: [], locs: {}, catchesList: [] }; const r = newPlayer(g, a.p_name, a.p_avatar, 'hunter'); g.host_id = r.player_id; return r; },
+  create_game(a) { if (!a.p_age_ok) throw err('18+'); const id = 'g' + seq++; const code = Object.keys(games).length ? Math.random().toString(36).slice(2, 6).toUpperCase().replace(/[^A-Z0-9]/g, 'X').padEnd(4, 'Z') : 'K7QX'; const g = games[id] = { id, code, mode: a.p_mode, status: 'lobby', catches: 0, ping_seq: 0, pings: [], hints: [], locs: {}, catchesList: [] }; const r = newPlayer(g, a.p_name, a.p_avatar, 'hunter'); g.host_id = r.player_id; return r; },
   join_game(a) { const g = Object.values(games).find((x) => x.code === a.p_code); if (!g) throw err('No game with that code.'); if (g.status !== 'lobby') throw err('That game already started.'); return newPlayer(g, a.p_name, a.p_avatar, 'ghost'); },
   watch_game(a) { const g = Object.values(games).find((x) => x.code === a.p_code); if (!g) throw err('No game with that code.'); if (g.status === 'lobby') throw err('That game has not started. Join it instead.'); if (g.status !== 'live') throw err('That game has ended.'); if (gp(g).filter((p) => p.team === 'spectator').length >= 8) throw err('That game already has 8 spectators.'); return newPlayer(g, a.p_name, a.p_avatar, 'spectator'); },
   sit_out(a) { const me = auth(a); const g = games[me.game]; if (g.status !== 'live') throw err('The game is not running.'); if (me.team !== 'hunter' || me.alive) throw err('Only caught players can sit out.'); if (!gp(g).some((p) => p.team === 'hunter' && p.id !== me.id)) throw err('You are the last hunter. Keep hunting!'); me.team = 'spectator'; delete g.locs[me.id]; },
@@ -108,7 +110,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const results = []; const check = (name, ok, extra = '') => { results.push(`${ok ? 'PASS' : 'FAIL'}  ${name}${extra ? '  (' + extra + ')' : ''}`); };
 
 (async () => {
-  const browser = await chromium.launch();
+  // CHROME_PATH lets the test run on a machine with its own Chromium build
+  const browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH, args: ['--no-sandbox', '--use-gl=swiftshader', '--enable-unsafe-swiftshader'] } : {});
   const mk = async (lat, lng, device = 'Pixel 7') => { const ctx = await browser.newContext({ ...devices[device], ...(lat ? { geolocation: { latitude: lat, longitude: lng, accuracy: 10 }, permissions: ['geolocation'] } : { permissions: [] }) }); await wire(ctx);
     // headless Chromium has no push service: fake the permission prompt and the subscription
     await ctx.addInitScript(() => { window.__shared = null; navigator.canShare = (d) => !!(d && d.files); navigator.share = async (d) => { const f = d.files && d.files[0]; const b = f ? await createImageBitmap(f) : null; window.__storyUrl = f ? await new Promise((r) => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(f); }) : null; window.__shared = { name: f && f.name, type: f && f.type, size: f && f.size, w: b && b.width, h: b && b.height, text: d.text }; }; });
@@ -144,12 +147,13 @@ const results = []; const check = (name, ok, extra = '') => { results.push(`${ok
     await pg.goto(URL); await pg.waitForSelector('#pGo');
     await pg.click('#pGo'); check(`${name}: empty profile shows error`, await pg.isVisible('#pErr'));
     await pg.fill('#pName', name); await pg.click(`[data-av="${av}"]`);
-    await pg.selectOption('#pYear', String(new Date().getFullYear() - 10)); await pg.click('#pGo');
-    check(`${name}: under-13 blocked`, /13/.test(await pg.textContent('#pErr')));
+    await pg.selectOption('#pYear', String(new Date().getFullYear() - 16)); await pg.click('#pGo');
+    check(`${name}: under-18 blocked`, /18/.test(await pg.textContent('#pErr')));
     await pg.selectOption('#pYear', '2004'); await pg.click('#pGo');
     check(`${name}: reaches home`, await pg.isVisible('#hHost'));
   }
   await host.screenshot({ path: OUT + '/01-home.png' });
+  await wide(host, '10-desktop-home.png');
   // map buttons on the home screen: compass (North up), satellite, centre on me
   const ctl = (pg, k) => pg.getAttribute('.mapctl', 'data-' + k);
   check('map buttons show on home', await host.isVisible('.mapctl'));
@@ -232,6 +236,7 @@ const results = []; const check = (name, ok, extra = '') => { results.push(`${ok
   await host.screenshot({ path: OUT + '/02c-lobby-rules.png', fullPage: true });
   await host.screenshot({ path: OUT + '/02b-lobby-zone.png' });
   await host.screenshot({ path: OUT + '/02-lobby-host.png' });
+  await wide(host, '11-desktop-lobby.png');
   await host.click('#lStart'); const liveAt = Date.now(); await sleep(3500);
   check('host HUD live as HUNTER', (await host.textContent('.role')) === 'HUNTER');
   check('map buttons sit above the action buttons in a game', await host.evaluate(() => document.querySelector('.mapctl').classList.contains('live')));
@@ -292,7 +297,10 @@ const results = []; const check = (name, ok, extra = '') => { results.push(`${ok
   await sleep(3500);
   check('hunter sees ping marker', (await host.$$('.mk.echo')).length >= 1);
   // arrow: points to the ghost's last ping spot, never to where the ghost is now
-  check('hunter gets an arrow to the last ping', await host.isVisible('.arrow') && /Riya's last ping/.test(await host.textContent('.arrow')));
+  // before the first catch, pings are only a rough 200 m area (the real server also moves the centre)
+  check('hunter gets an arrow to the rough area before the first catch', await host.isVisible('.arrow') && /Riya's rough area/.test(await host.textContent('.arrow')));
+  check('ping marker says the ghost is somewhere in 200 m', /~200 m area/.test(await host.textContent('.mk.echo')));
+  check('rough area circle is drawn on the map', (await host.getAttribute('#hud', 'data-areas')) === '1');
   check('ghost has no arrow', !(await ghost.isVisible('.arrow')));
   const a1 = await host.textContent('#arrowInfo');
   check('arrow shows the distance to the ping spot (~170 m)', /^1[5-9]\d m/.test(a1), a1);
@@ -309,6 +317,7 @@ const results = []; const check = (name, ok, extra = '') => { results.push(`${ok
   await host.screenshot({ path: OUT + '/05a-arrow.png' });
   await host.click('#gHints'); check('hunter sees photo hint', (await host.$$('.hints figure')).length === 1);
   await host.screenshot({ path: OUT + '/05-hunter-hints.png' }); await host.click('#hClose');
+  await wide(host, '12-desktop-live-hunter.png');
   // powers: the ghost vanishes from the next ping; the host uses radar and sniff
   check('ghost has a Powers button', await ghost.isVisible('#gPowers'));
   await ghost.click('#gPowers');
@@ -395,9 +404,11 @@ const results = []; const check = (name, ok, extra = '') => { results.push(`${ok
   check('watcher sees the results too', /HUNTERS WIN/.test(await watcher.textContent('#screen')));
   check('watcher: no JS errors', watcher.errs.length === 0, watcher.errs.slice(0, 3).join(' | '));
   await host.screenshot({ path: OUT + '/07-results.png' });
+  await wide(host, '13-desktop-results.png');
   // replay: paths play back on the map, then the results come back
   await ghost.click('#rReplay'); await ghost.waitForSelector('.replay');
   check('replay opens over the map', await ghost.isVisible('.replay') && !(await ghost.isVisible('#rMatch')));
+  await ghost.waitForFunction(() => document.querySelectorAll('.mk').length >= 2, null, { timeout: 4000 }).catch(() => {});
   check('replay shows players on the map', (await ghost.$$('.mk')).length >= 2);
   const rc1 = await ghost.textContent('#rpClock'); await sleep(2500); const rc2 = await ghost.textContent('#rpClock');
   check('replay clock moves', rc1 !== rc2, `${rc1} -> ${rc2}`);
@@ -469,6 +480,12 @@ const results = []; const check = (name, ok, extra = '') => { results.push(`${ok
   check('iPhone tab gets the Add to Home Screen hint', /Add to Home Screen/.test(await iphone.textContent('#alertsBox')));
   check('iPhone phone: no JS errors', iphone.errs.length === 0, iphone.errs.slice(0, 3).join(' | '));
   check('London phone: no JS errors', london.errs.length === 0, london.errs.slice(0, 3).join(' | '));
+  // delete my data: leaves the game and wipes everything Ghostrun keeps on the phone
+  await iphone.click('#lLeave'); await iphone.waitForSelector('#hEdit'); await iphone.click('#hEdit'); await iphone.waitForSelector('#pForget');
+  iphone.once('dialog', (d) => d.accept()); await iphone.click('#pForget'); await sleep(400);
+  check('Delete my data wipes the phone', await iphone.evaluate(() => !Object.keys(localStorage).some((k) => k.startsWith('gr.'))));
+  check('Delete my data goes back to an empty profile', (await iphone.inputValue('#pName')) === '' && !(await iphone.$('#pForget')));
+  check('iPhone phone: still no JS errors', iphone.errs.length === 0, iphone.errs.slice(0, 3).join(' | '));
   // legal pages: linked from the app, readable at phone width, contact filled in
   await london.evaluate(() => localStorage.removeItem('gr.session'));
   await london.goto(URL); await london.waitForSelector('.legal a[href="/privacy"]');

@@ -18,9 +18,9 @@ const AVATARS = [
   ['shadow', 'The Shadow'], ['survivor', 'The Survivor'], ['operative', 'The Operative'], ['scout', 'The Scout'],
 ];
 const MODES = {
-  quick: { label: 'Quick', sub: '15 min · no pings' },
-  hour: { label: '1 hour', sub: 'pings + photo hints' },
-  endless: { label: 'Endless', sub: 'until everyone is caught' },
+  quick: { label: 'Quick', sub: '15 min · no pings', icon: '⚡' },
+  hour: { label: '1 hour', sub: 'pings + photo hints', icon: '⏱️' },
+  endless: { label: 'Endless', sub: 'until everyone is caught', icon: '♾️' },
 };
 const RING = { hunter: '#EC4899', ghost: '#818CF8', spectator: '#94A3B8' };
 
@@ -80,10 +80,16 @@ function renderProfile() {
       <label class="field"><span>Year you were born</span>
         <select id="pYear"><option value="">Select</option>${Array.from({ length: 70 }, (_, i) => thisYear - 6 - i).map((y) => `<option ${p.year == y ? 'selected' : ''}>${y}</option>`).join('')}</select>
       </label>
-      <p class="fine">Ghostrun shares your live location with the other players in your game only, and deletes it when the game ends. You must be 13 or older to play. By playing you agree to the <a href="/terms">Terms &amp; Conditions</a> and <a href="/privacy">Privacy Policy</a>.</p>
+      <p class="fine">Ghostrun shares your live location with the other players in your game only, and deletes it when the game ends. You must be 18 or older to play. By playing you agree to the <a href="/terms">Terms &amp; Conditions</a> and <a href="/privacy">Privacy Policy</a>.</p>
       <p class="err" id="pErr" hidden></p>
       <button class="btn primary" id="pGo">Let's play</button>
+      ${profile.get() ? '<button class="linkbtn" id="pForget">Delete my data from this phone</button>' : ''}
     </section>`;
+  const forget = screen.querySelector('#pForget');
+  if (forget) forget.onclick = () => {
+    if (!confirm('Delete your name, avatar, birth year and game data from this phone? If you are in a game, you will leave it.')) return;
+    forgetMe();
+  };
   let chosen = p.avatar || null;
   screen.querySelectorAll('.av').forEach((b) => b.onclick = () => {
     chosen = b.dataset.av;
@@ -97,7 +103,7 @@ function renderProfile() {
     if (!name) return fail('Add a name so friends know who you are.');
     if (!chosen) return fail('Pick an avatar.');
     if (!year) return fail('Select the year you were born.');
-    if (thisYear - year < 13) return fail('Sorry, Ghostrun is for players 13 and older.');
+    if (thisYear - year < 18) return fail('Sorry, Ghostrun is for players 18 and older.');
     profile.set({ name, avatar: chosen, year, ageOk: true });
     mapLoaded().then((ui) => ui.locate({ quiet: true })); // ask for location now, so the map opens on the player
     if (pendingJoin) joinByCode(pendingJoin); else renderHome();
@@ -118,7 +124,7 @@ function renderHome() {
       </div>
       <p class="muted">Real-life manhunt anywhere: your campus, your block, your park. Hide, hunt, don't get caught.</p>
       <div class="modes" role="radiogroup" aria-label="Game mode">
-        ${Object.entries(MODES).map(([k, m]) => `<button class="mode ${k === mode ? 'on' : ''}" role="radio" aria-checked="${k === mode}" data-mode="${k}"><b>${m.label}</b><span>${m.sub}</span></button>`).join('')}
+        ${Object.entries(MODES).map(([k, m]) => `<button class="mode ${k === mode ? 'on' : ''}" role="radio" aria-checked="${k === mode}" data-mode="${k}"><i aria-hidden="true">${m.icon}</i><b>${m.label}</b><span>${m.sub}</span></button>`).join('')}
       </div>
       <button class="btn primary" id="hHost">Host a hunt</button>
       <div class="or"><span>or</span></div>
@@ -210,8 +216,11 @@ const ts = (iso) => (iso ? new Date(iso).getTime() : null);
 let busy = false;
 async function poll() {
   if (busy) return; busy = true;
+  const sid = (session.get() || {}).player_id;
   try {
     const st = await rpc('get_state', { ...auth(), p_photos_since: photosSince });
+    // the player left (or deleted their data) while this request was on its way: drop the answer
+    if (!pollTimer || (session.get() || {}).player_id !== sid) return;
     clockOffset = ts(st.now) - Date.now();
     (st.photos || []).forEach((h) => {
       photoCache.set(`${h.player_id}:${h.seq}`, h.photo);
@@ -257,6 +266,17 @@ function leaveGame() {
   session.clear(); stopPolling(); setHeartbeat(0); resetStickers(); clearGameMap(); modal.innerHTML = ''; renderHome();
 }
 
+// "Delete my data": leave any game (the server deletes the player and their locations),
+// then wipe everything Ghostrun keeps on this phone
+function forgetMe() {
+  const s = session.get();
+  if (s) rpc('leave_game', { p_player: s.player_id, p_secret: s.secret }).catch(() => {});
+  if (cam) cam.close();
+  stopPolling(); setHeartbeat(0); resetStickers(); clearGameMap(); modal.innerHTML = '';
+  try { Object.keys(localStorage).filter((k) => k.startsWith('gr.')).forEach((k) => localStorage.removeItem(k)); } catch { /* private mode */ }
+  S = null; renderProfile(); toast('Your Ghostrun data is deleted from this phone.');
+}
+
 // catches, team switches, pings: the moments everyone should feel
 function detectEvents(prev, st) {
   if (!prev || prev.game.status !== 'live' || st.game.status !== 'live') return;
@@ -295,7 +315,7 @@ function detectEvents(prev, st) {
     const gone = newest ? newest.snapshot.filter((s) => s.vanished).length : 0;
     if (gone) { setTimeout(() => toast(gone === 1 ? 'A ghost vanished from this ping!' : `${gone} ghosts vanished from this ping!`), 1800); }
     buzz([60, 40, 60]);
-    toast(st.me.team === 'hunter' ? 'Ping! Ghost positions updated.' : st.me.team === 'spectator' ? 'Ping! Hunters just got the ghost positions.' : 'Ping! Hunters just saw where you are. Move!');
+    toast(st.me.team === 'hunter' ? (newest && newest.snapshot.some((s) => s.vague) ? 'Ping! Rough areas only until your first catch.' : 'Ping! Ghost positions updated.') : st.me.team === 'spectator' ? 'Ping! Hunters just got the ghost positions.' : 'Ping! Hunters just saw where you are. Move!');
   }
   if (prev.game.zone && st.game.zone && st.game.zone.r < prev.game.zone.r) {
     buzz([120, 60, 120]);
@@ -322,7 +342,7 @@ function renderLobby() {
   const list = (arr) => arr.map((p) => `<button class="pl ${p.id === me.id ? 'mine' : ''}" data-id="${p.id}" ${(!isHost && p.id !== me.id) ? 'disabled' : ''}>
       <img src="/a/${esc(p.avatar)}.png" alt=""><span>${esc(p.id === me.id ? 'You' : p.name)}${p.id === g.host_id ? ' · host' : ''}</span></button>`).join('') || '<p class="muted small">Nobody yet</p>';
   const html = `
-    <section class="card sheet">
+    <section class="card sheet lobby"><div class="lobby-main">
       <div class="row between">
         <button class="chip" id="lLeave">Leave</button>
         <span class="logo small">LOBBY</span>
@@ -334,7 +354,7 @@ function renderLobby() {
         <b>${esc(g.code)}</b>
         <button class="btn soft slim" id="lShare">Invite friends</button>
       </div>
-      ${isHost ? `<div class="modes" role="radiogroup" aria-label="Game mode">${Object.entries(MODES).map(([k, m]) => `<button class="mode ${k === g.mode ? 'on' : ''}" data-mode="${k}" role="radio" aria-checked="${k === g.mode}"><b>${m.label}</b><span>${m.sub}</span></button>`).join('')}</div>`
+      ${isHost ? `<div class="modes" role="radiogroup" aria-label="Game mode">${Object.entries(MODES).map(([k, m]) => `<button class="mode ${k === g.mode ? 'on' : ''}" data-mode="${k}" role="radio" aria-checked="${k === g.mode}"><i aria-hidden="true">${m.icon}</i><b>${m.label}</b><span>${m.sub}</span></button>`).join('')}</div>`
         : `<p class="pill">${MODES[g.mode].label} · ${MODES[g.mode].sub}</p>`}
       <div class="teams">
         <div class="team hunt"><h3>Hunters · ${hunters.length}</h3>${list(hunters)}</div>
@@ -344,6 +364,8 @@ function renderLobby() {
       ${g.mode === 'quick' ? '<p class="small">Quick mode: 1 minute head start, 15 minutes, no pings. Pure hide and seek.</p>'
         : rulesOf(g).ping ? `<p class="small">Pings every <b>${rulesOf(g).ping} min</b>, whatever the catches.</p>`
         : `<div class="ladder"><span>Pings for ${n} players</span>${ladder.map((m, i) => `<b>${m} min<em>${i === 0 ? 'start' : `${i} catch${i > 1 ? 'es' : ''}`}</em></b>`).join('')}</div>`}
+      ${g.mode === 'quick' ? '' : '<p class="small muted vague-note">🌫️ Until the first catch, pings only show a rough 200 m area. After it, hunters see exact spots.</p>'}
+      </div><div class="lobby-side">
       ${rulesBox(isHost, g)}
       ${powersBox(isHost, g)}
       ${senseBox(isHost, g)}
@@ -351,7 +373,7 @@ function renderLobby() {
       ${alertsBox()}
       ${isHost ? '<button class="btn primary" id="lStart">Start the hunt</button>' : '<p class="waiting">Waiting for the host to start…</p>'}
       <p class="err" id="lErr" hidden></p>
-    </section>`;
+    </div></section>`;
   // The lobby polls every 3 s. Only rebuild it when something changed, and keep the scroll
   // position when it does, so scrolling (and an error message) isn't wiped mid-gesture.
   if (html === lobbyHtml && screen.querySelector('#lLeave')) { showLobbyZone(g.zone); return; }
@@ -445,6 +467,9 @@ map.on('load', () => {
   map.addSource('radar', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
   map.addLayer({ id: 'radar-fill', type: 'fill', source: 'radar', paint: { 'fill-color': '#EC4899', 'fill-opacity': 0.12 } });
   map.addLayer({ id: 'radar-line', type: 'line', source: 'radar', paint: { 'line-color': '#EC4899', 'line-width': 2, 'line-dasharray': [1, 1.2] } });
+  map.addSource('vague', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+  map.addLayer({ id: 'vague-fill', type: 'fill', source: 'vague', paint: { 'fill-color': '#818CF8', 'fill-opacity': 0.14 } });
+  map.addLayer({ id: 'vague-line', type: 'line', source: 'vague', paint: { 'line-color': '#4338CA', 'line-width': 2, 'line-dasharray': [1.5, 1.2] } });
   map.addSource('decoy', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
   map.addLayer({ id: 'decoy-fill', type: 'fill', source: 'decoy', paint: { 'fill-color': '#22C55E', 'fill-opacity': 0.16 } });
   drawZone(shownZone);
@@ -484,7 +509,7 @@ function clearGameMap() {
   if (meMarker) { meMarker.remove(); meMarker = null; }
   const src = map.getSource && map.getSource('acc');
   if (src) src.setData({ type: 'FeatureCollection', features: [] });
-  drawZone(null); zoneKey = ''; setGeo('radar', []); setGeo('decoy', []); decoyPick = false;
+  drawZone(null); zoneKey = ''; setGeo('radar', []); setGeo('vague', []); setGeo('decoy', []); decoyPick = false;
   stopGeo(); centered = false; myPos = null; lastFix = 0; geoStarted = 0; geoDenied = false;
 }
 
@@ -542,10 +567,10 @@ function renderLive() {
     ${me.team === 'hunter' && S.someone_near ? '<div class="banner near" id="nearBadge">👀 <b>Someone is close.</b> A ghost is within 50 m.</div>' : ''}
     ${me.team === 'ghost' && S.last_seen ? `<div class="banner soft">Hunters last saw you ${fmt((t - ts(S.last_seen.at)) / 1000)} ago</div>` : ''}
     <div class="hud-actions">
-      ${me.team === 'hunter' ? '<button class="btn hot" id="gCatch">I caught someone</button><button class="btn soft slim" id="gHints">Hints</button>' : ''}
-      ${g.powers_on && !watching ? `<button class="btn soft slim" id="gPowers">⚡ Powers${powersLeft(S, t) ? ` <b class="count">${powersLeft(S, t)}</b>` : ''}</button>` : ''}
+      ${me.team === 'hunter' ? '<button class="btn hot" id="gCatch" aria-label="I caught someone">🎯 Caught!</button><button class="btn soft slim" id="gHints">Hints</button>' : ''}
+      ${g.powers_on && !watching ? `<button class="btn soft slim" id="gPowers" aria-label="Powers${powersLeft(S, t) ? `, ${powersLeft(S, t)} left` : ''}">⚡${powersLeft(S, t) ? `<b class="count">${powersLeft(S, t)}</b>` : ''}</button>` : ''}
       <button class="btn soft slim" id="gStick" aria-label="Stickers">💬</button>
-      <button class="btn soft slim" id="gMenu" aria-label="Game menu">Menu</button>
+      <button class="btn soft slim" id="gMenu" aria-label="Game menu">☰</button>
     </div>`;
   const powBtn = hud.querySelector('#gPowers');
   if (powBtn) powBtn.onclick = openPowers;
@@ -566,7 +591,7 @@ function renderLive() {
     seen.add('t:' + tm.id);
   });
   if (me.team === 'hunter') {
-    const shown = new Set(), arrowTo = [];
+    const shown = new Set(), arrowTo = [], areas = [];
     const radar = (S.pings || []).find((pg) => pg.kind === 'radar' && t - ts(pg.created_at) < 120000);
     setGeo('radar', radar ? radar.snapshot.filter((s) => s.lat != null).map((s) => circle([s.lng, s.lat], s.r || 250, 64)) : []);
     (S.pings || []).filter((pg) => pg.kind !== 'radar').forEach((pg) => {
@@ -575,14 +600,16 @@ function renderLive() {
         if (shown.has(s.id) || s.lat == null) return; // newest known position per ghost only
         const p = playerById(s.id); if (!p || p.team !== 'ghost') return;
         shown.add(s.id);
-        arrowTo.push({ id: s.id, name: p.name, lat: s.lat, lng: s.lng, at: ts(s.at || pg.created_at) - clockOffset });
+        arrowTo.push({ id: s.id, name: p.name, lat: s.lat, lng: s.lng, at: ts(s.at || pg.created_at) - clockOffset, r: s.vague ? s.r : 0 });
+        if (s.vague) areas.push(circle([s.lng, s.lat], s.r || 200, 64));
         const key = 'p:' + s.id;
         const seenAge = s.at ? (t - ts(s.at)) / 60000 : age; // when the ghost was really there, not when the ping fired
-        const why = pg.kind === 'zone' ? ' · left the zone' : '';
+        const why = (pg.kind === 'zone' ? ' · left the zone' : '') + (s.vague ? ` · ~${s.r || 200} m area` : '');
         setMarker(key, { avatar: p.avatar, label: `${p.name}${why} · ${Math.max(0, Math.round(seenAge))}m ago`, ring: RING.ghost, echo: true }, [s.lng, s.lat], Math.max(0.35, 1 - seenAge / 20));
         seen.add(key);
       });
     });
+    setGeo('vague', areas); hud.dataset.areas = String(areas.length); // read by the tests
     setArrowTargets(arrowTo);
   } else if (watching) {
     (S.spectate || []).forEach((sp) => {

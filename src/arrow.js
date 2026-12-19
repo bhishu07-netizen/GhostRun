@@ -63,7 +63,7 @@ function draw() {
   if (!tg) return;
   pick = tg.id;
   const name = el.querySelector('#arrowName'), info = el.querySelector('#arrowInfo');
-  name.textContent = `${tg.name}'s last ping`;
+  name.textContent = tg.r ? `${tg.name}'s rough area` : `${tg.name}'s last ping`;
   const ago = Math.max(0, Math.round((Date.now() - tg.at) / 60000));
   if (!me) { info.textContent = `${ago} min ago · waiting for your GPS`; el.dataset.deg = ''; return; }
   const want = bearingTo(me, [tg.lng, tg.lat]) - (heading ?? mapBearing);
@@ -72,11 +72,11 @@ function draw() {
   shown += delta;
   el.querySelector('svg').style.transform = `rotate(${shown}deg)`;
   el.dataset.deg = String(Math.round(((want % 360) + 360) % 360));
-  info.textContent = `${fmtDist(distM(me, [tg.lng, tg.lat]))} · ${ago} min ago${heading == null ? ' · map' : ''}`;
+  info.textContent = `${tg.r ? `${fmtDist(distM(me, [tg.lng, tg.lat]))} to the middle (±${tg.r} m)` : fmtDist(distM(me, [tg.lng, tg.lat]))} · ${ago} min ago${heading == null ? ' · map' : ''}`;
   el.querySelector('#arrowCompass').hidden = !needsAsk();
 }
 
-// targets: [{ id, name, lat, lng, at (ms) }] newest ping spot per ghost, already filtered by the caller
+// targets: [{ id, name, lat, lng, at (ms), r (metres, only for a rough area before the first catch) }] newest ping spot per ghost, already filtered by the caller
 export function setArrowTargets(list) {
   if (!el) build();
   listen();

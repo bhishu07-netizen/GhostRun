@@ -28,7 +28,7 @@ A teardown of the whole system: what runs where, how a game moves from lobby to 
 
 There are no accounts. `create_game` and `join_game` return `{player_id, secret}`. The server stores only `sha256(secret)`. The phone keeps both values in `localStorage` (`gr.session`) and sends them with every call. `_auth()` checks the hash and updates `last_seen`.
 
-The profile (name, avatar, birth year) stays on the phone (`gr.profile`). The server only receives `p_age_ok`.
+The profile (name, avatar, birth year) stays on the phone (`gr.profile`). The server only receives `p_age_ok` (18 or older). **Delete my data from this phone** on the profile screen leaves any game and removes every `gr.*` key.
 
 ## 3. Data model
 
@@ -54,6 +54,8 @@ The profile (name, avatar, birth year) stays on the phone (`gr.profile`). The se
 - Head start: 1 min in Quick; in the other modes 5 min, or 2/10 min if the host changed it. Hunters can't report catches during it.
 - `ends_at`: Quick is 15 min, 1 hour is 60 min, Endless has none.
 - `start_players` is frozen and sets the ping ladder.
+
+**Rough pings until the first catch** (`_snapshot`): while `games.catches = 0`, each ghost's spot in a ping, penalty or zone snapshot is moved a random distance (up to 200 m) in a random direction and sent with `vague: true, r: 200`. Hunters see a circle, the arrow says "rough area". From the first confirmed catch on, snapshots are exact.
 
 **Ping ladder** (`_interval_min`): base 15 / 20 / 25 min for ≤5 / 6–7 / 8+ players at start, minus 5 min per catch, never below 5 min. Quick mode has no pings.
 

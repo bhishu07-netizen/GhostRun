@@ -118,14 +118,18 @@ export function mountMapControls(map, { getPos }) {
   // ----- where the buttons show, and keeping the player's spot above the menu card
   function applyPadding() {
     const card = screenEl.querySelector('.card');
-    const bottom = card ? Math.round(Math.min(card.offsetHeight + 24, window.innerHeight * 0.55)) : 0;
-    if (Math.abs((map.getPadding().bottom || 0) - bottom) > 4) map.setPadding({ top: 0, left: 0, right: 0, bottom });
+    // wide screens show the menu as a side panel on the left, phones as a card at the bottom
+    const wide = window.innerWidth >= 900;
+    const bottom = card && !wide ? Math.round(Math.min(card.offsetHeight + 24, window.innerHeight * 0.55)) : 0;
+    const left = card && wide ? Math.round(Math.min(card.getBoundingClientRect().right + 16, window.innerWidth * 0.6)) : 0;
+    const pad = map.getPadding();
+    if (Math.abs((pad.bottom || 0) - bottom) > 4 || Math.abs((pad.left || 0) - left) > 4) map.setPadding({ top: 0, left, right: 0, bottom });
   }
   function sync() {
     const inGame = live();
     box.classList.toggle('live', inGame);
     box.hidden = !(inGame || screenEl.querySelector('#hHost'));
-    if (!inGame && !box.hidden) {
+    if (!inGame && !box.hidden && window.innerWidth < 900) {
       // on a short screen the home card can reach the top: then there's no room for the buttons, so hide them
       const card = screenEl.querySelector('.card');
       box.hidden = !!card && card.getBoundingClientRect().top < box.getBoundingClientRect().bottom + 8;
