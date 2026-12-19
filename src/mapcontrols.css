@@ -24,3 +24,8 @@
 .mc-hint[hidden] { display: none; }
 
 @media (prefers-reduced-motion: reduce) { .mc { transition: none; } }
+
+/* poster theme: ink-edged blocks like the rest of the app */
+.mc { background: #fff; border: 2px solid var(--ink); box-shadow: 0 3px 0 var(--ink); }
+.mc[aria-pressed="true"] { background: var(--accent); border-color: var(--ink); }
+.mc-hint { border: 2px solid var(--ink); }

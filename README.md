@@ -11,7 +11,7 @@ Real-life manhunt you can play anywhere in the world: a campus, a neighbourhood,
 ## Stack
 - Vite + MapLibre GL on OpenFreeMap vector tiles (custom pastel style), with an optional Esri satellite view
 - Supabase Postgres: all game rules run server-side in security-definer functions; tables are closed to the browser, raw locations never leave the server except as scheduled pings
-- Self-hosted fonts (Fredoka, Kanit), no analytics or session replay
+- Self-hosted fonts (Fredoka, Bricolage Grotesque, JetBrains Mono; all SIL Open Font License), no analytics or session replay
 - Deployed on Vercel with a strict Content Security Policy
 
 ## Privacy

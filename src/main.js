@@ -64,6 +64,30 @@ async function locateQuietly() {
 }
 locateQuietly();
 
+// ------------------------------------------------------------------ poster art
+// The same picture as Ghostrun's portfolio card: pastel blocks on a map grid, a road and a ping.
+function heroArt() {
+  const ink = '#3b2a6b';
+  const block = ([x, y, w, h, col], i) => {
+    const r = `${x},${y} ${x + w},${y - w / 2} ${x + w},${y - w / 2 - h} ${x},${y - h}`;
+    const l = `${x},${y} ${x - w},${y - w / 2} ${x - w},${y - w / 2 - h} ${x},${y - h}`;
+    const t = `${x},${y - h} ${x + w},${y - w / 2 - h} ${x},${y - w - h} ${x - w},${y - w / 2 - h}`;
+    return `<g class="blk" style="--d:${i * 90}ms"><polygon points="${r}" fill="${col}"/><polygon points="${l}" fill="${col}"/><polygon points="${l}" fill="rgba(59,42,107,.13)"/><polygon points="${t}" fill="#fff"/>
+      <polygon points="${r}" fill="none" stroke="${ink}" stroke-width="2.4" stroke-linejoin="round"/><polygon points="${l}" fill="none" stroke="${ink}" stroke-width="2.4" stroke-linejoin="round"/><polygon points="${t}" fill="none" stroke="${ink}" stroke-width="2.4" stroke-linejoin="round"/></g>`;
+  };
+  const grid = Array.from({ length: 11 }, (_, k) => {
+    const o = (k - 5) * 34;
+    return `<line x1="${200 + o * 2 - 240}" y1="${110 + o - 120}" x2="${200 + o * 2 + 240}" y2="${110 + o + 120}"/><line x1="${200 - o * 2 - 240}" y1="${110 + o + 120}" x2="${200 - o * 2 + 240}" y2="${110 + o - 120}"/>`;
+  }).join('');
+  const blocks = [[70, 150, 26, 44, '#ffd6e7'], [140, 128, 28, 78, '#d9ccff'], [320, 150, 26, 36, '#fff1b8'], [28, 186, 20, 26, '#cfe6ff'], [262, 102, 22, 40, '#cdeedd']];
+  return `<svg viewBox="0 0 400 200" preserveAspectRatio="xMidYMid slice">
+    <g stroke="rgba(110,95,143,.16)" stroke-width="1.5">${grid}</g>
+    <path d="M-10 170 L150 90 L230 130 L410 40" fill="none" stroke="#fff" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+    ${blocks.map(block).join('')}
+    <g class="pingfx" transform="translate(230 160)">${[3, 2, 1].map((r) => `<ellipse class="ring r${r}" rx="${r * 20}" ry="${r * 10}" fill="none" stroke="#9b6bff" stroke-width="2.5"/>`).join('')}<circle r="5.5" fill="#9b6bff" stroke="#fff" stroke-width="2.5"/></g>
+  </svg>`;
+}
+
 // ------------------------------------------------------------------ profile + age gate
 function renderProfile() {
   stopPolling(); hud.hidden = true; map.setOrbit(true);
@@ -71,7 +95,8 @@ function renderProfile() {
   const thisYear = new Date().getFullYear();
   screen.innerHTML = `
     <section class="card sheet">
-      <div class="brand big"><img src="/icons/logo-176.png" alt="" width="88" height="88"><h1 class="logo big">GHOSTRUN</h1></div>
+      <div class="hero" aria-hidden="true">${heroArt()}<img class="hero-ghost" src="/icons/logo-176.png" alt="" width="84" height="84"></div>
+      <div class="brand big"><h1 class="logo big">GHOST<span class="run">RUN</span></h1><p class="kicker">Real-life manhunt game</p></div>
       <p class="muted">${pendingJoin ? `You're invited to hunt <b>${esc(pendingJoin)}</b>. Pick who you'll be, and we'll take you to the lobby.` : 'Pick who you\'ll be on the map.'}</p>
       <label class="field"><span>Your name</span><input id="pName" maxlength="20" autocomplete="nickname" value="${esc(p.name || '')}" placeholder="Bhishu"></label>
       <div class="avatars" role="radiogroup" aria-label="Choose an avatar">
@@ -119,7 +144,7 @@ function renderHome() {
   screen.innerHTML = `
     <section class="card sheet">
       <div class="row between">
-        <div class="brand"><img src="/icons/logo-176.png" alt="" width="40" height="40"><h1 class="logo">GHOSTRUN</h1></div>
+        <div class="brand"><img src="/icons/logo-176.png" alt="" width="40" height="40"><h1 class="logo">GHOST<span class="run">RUN</span></h1></div>
         <button class="chip me" id="hEdit"><img src="/a/${esc(p.avatar)}.png" alt=""><span>${esc(p.name)}</span></button>
       </div>
       <p class="muted">Real-life manhunt anywhere: your campus, your block, your park. Hide, hunt, don't get caught.</p>
@@ -932,7 +957,7 @@ function renderResults() {
   screen.innerHTML = `
     <section class="card sheet center">
       <img class="sticker" src="/e/gg.png" alt="">
-      <h1 class="logo big ${g.winner === 'hunters' ? 'pink' : 'blue'}">${g.winner === 'hunters' ? 'HUNTERS WIN!' : 'GHOSTS WIN!'}</h1>
+      <h1 class="logo big ${g.winner === 'hunters' ? 'pink' : 'blue'}">${g.winner === 'hunters' ? 'HUNTERS' : 'GHOSTS'} <span class="run">WIN!</span></h1>
       <p class="muted">${g.catches} catch${g.catches === 1 ? '' : 'es'} · ${MODES[g.mode].label} mode</p>
       <div class="titles">
         ${survivors.map((p) => `<div class="title blue"><img src="/a/${esc(p.avatar)}.png" alt=""><span><b>Last Ghost</b>${esc(p.name)} was never caught</span></div>`).join('')}
