@@ -457,3 +457,27 @@ button.chip:active { box-shadow: 0 1px 0 var(--ink); }
 .st-btn { border: 2px solid var(--ink); }
 .replay { border-color: var(--ink); }
 @media (prefers-reduced-motion: reduce) { .hero .blk, .hero .ring, .hero-ghost { animation: none; } }
+
+/* ---------- first-play guide (coach marks) ---------- */
+.coach-spot { position: fixed; z-index: 90; border-radius: 18px; pointer-events: none; box-shadow: 0 0 0 4px #fff, 0 0 0 7px var(--accent), 0 0 0 9999px rgba(59, 42, 107, .52); transition: left .25s ease, top .25s ease, width .25s ease, height .25s ease; animation: coachPulse 1.6s ease-in-out infinite; }
+@keyframes coachPulse { 50% { box-shadow: 0 0 0 4px #fff, 0 0 0 11px var(--accent), 0 0 0 9999px rgba(59, 42, 107, .52); } }
+.coach-bubble { position: fixed; z-index: 91; left: 50%; transform: translateX(-50%); width: min(360px, calc(100vw - 24px)); background: var(--grain), var(--paper, #fff); border: 2.5px solid var(--ink); border-radius: 22px; box-shadow: 0 6px 0 var(--lilac, #D9CCFF); padding: 14px 16px 12px; display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; align-items: center; color: var(--ink); }
+.coach-bubble.pop { animation: coachPop .35s var(--spring); }
+@keyframes coachPop { from { opacity: 0; transform: translateX(-50%) scale(.92); } }
+.coach-icon { font-size: 34px; line-height: 1; }
+.coach-text { margin: 0; font: 500 18px/1.35 var(--body); }
+.coach-text b { font-weight: 700; }
+.coach-foot { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; margin-top: 8px; }
+.coach-dots { display: flex; gap: 6px; margin-right: auto; }
+.coach-dots i { width: 9px; height: 9px; border-radius: 50%; background: var(--line); border: 1.5px solid var(--ink); }
+.coach-dots i.on { background: var(--accent); }
+.coach-skip { background: none; border: 0; font: 600 15px var(--body); color: var(--muted); padding: 10px 8px; min-height: 44px; }
+.coach-next { background: var(--accent); color: #fff; border: 2.5px solid var(--ink); border-radius: 999px; font: 700 17px var(--body); padding: 10px 20px; min-height: 48px; box-shadow: 0 4px 0 var(--ink); }
+.coach-next:active { transform: translateY(2px); box-shadow: 0 2px 0 var(--ink); }
+@media (prefers-reduced-motion: reduce) { .coach-spot, .coach-bubble.pop { animation: none; transition: none; } }
+
+/* easier to read for everyone: no text under 12px */
+.hint, .fine, .legal, .linkbtn { font-size: 13px; }
+.field > span, .rule, .ladder span, .codebox > span { font-size: 12px; }
+.mode span, .av, .seg small { font-size: 12px; }
+.ladder em { font-size: 11.5px; }

@@ -11,6 +11,44 @@ import { POWERS, SNIFF_LEVELS, powerBlocked, powersLeft } from './powers.js';
 import { setHeartbeat } from './heartbeat.js';
 import { setArrowTargets, setArrowPos, setArrowMapBearing, hideArrow } from './arrow.js';
 import { showStickers, resetStickers, openStickerSheet, closeStickerSheet } from './stickers.js';
+import { guide, stopGuide } from './guide.js';
+
+// ------------------------------------------------------------------ first-play guides
+const GUIDES = {
+  profile: [
+    { el: '#pName', icon: '✏️', text: '<b>Type your name.</b> Friends will see it in the game.' },
+    { el: '.avatars', icon: '🙂', text: '<b>Tap a face</b> to pick your character.', tap: true },
+    { el: '#pYear', icon: '🎂', text: '<b>Pick the year you were born.</b> Ghostrun is for 18 and older.' },
+    { el: '#pGo', icon: '👉', text: '<b>Tap Let\'s play.</b>', tap: true },
+  ],
+  home: [
+    { el: '.sheet .muted', icon: '👻', text: '<b>The game in one line:</b> hunters chase, ghosts hide. Hunters win if they catch every ghost.' },
+    { el: '#hHost', icon: '👉', text: '<b>Starting a game?</b> Tap here. You get a 4-letter code to show your friends.' },
+    { el: '#hCode', icon: '🔑', text: '<b>Friend has a code?</b> Type it here, then tap <b>Join</b>.' },
+  ],
+  lobbyHost: [
+    { el: '.codebox', icon: '📣', text: '<b>Show this code</b> to your friends, or tap <b>Invite friends</b> to send it.' },
+    { el: '.teams', icon: '🔁', text: '<b>Tap a player</b> to move them between Hunters and Ghosts.' },
+    { el: '#lStart', icon: '🚀', text: '<b>Everyone in?</b> Tap <b>Start the hunt</b>.', tap: true },
+  ],
+  lobbyGuest: [
+    { el: '.teams', icon: '✅', text: '<b>You are in!</b> Tap your own name to switch between Hunter and Ghost.' },
+    { el: '.waiting', icon: '⏳', text: '<b>Now wait.</b> The game starts when the host taps Start.' },
+  ],
+  hunter: [
+    { el: '.hud-top .role', icon: '🎯', text: '<b>You are a HUNTER.</b> Find and catch every ghost.' },
+    { el: '.hud-strip', icon: '📍', text: '<b>Watch this timer.</b> At each ping, ghost spots show on the map. Tap <b>Hints</b> to see their photos.' },
+    { el: '#gCatch', icon: '🙌', text: '<b>Next to a ghost?</b> Tap <b>Caught!</b> The ghost says yes on their phone.' },
+  ],
+  ghost: [
+    { el: '.hud-top .role', icon: '👻', text: '<b>You are a GHOST.</b> Hide and don\'t get caught until time runs out.' },
+    { el: '.hud-strip', icon: '📸', text: '<b>Watch this timer.</b> At each ping, hunters see where you are and you send one photo of the spot. Then move!' },
+    { el: '#gMenu', icon: '☰', text: '<b>Need help?</b> Tap here for the menu and this guide again.' },
+  ],
+};
+const showGuide = (name, force = false) => guide(name, GUIDES[name], { force });
+const liveGuideName = () => (S && S.me && S.me.team === 'hunter' ? 'hunter' : S && S.me && S.me.team === 'ghost' ? 'ghost' : null);
+
 
 const AVATARS = [
   ['hunter', 'The Hunter'], ['ghost', 'The Ghost'], ['runner', 'The Runner'], ['spotter', 'The Spotter'],
@@ -110,6 +148,7 @@ function renderProfile() {
       <button class="btn primary" id="pGo">Let's play</button>
       ${profile.get() ? '<button class="linkbtn" id="pForget">Delete my data from this phone</button>' : ''}
     </section>`;
+  setTimeout(() => showGuide('profile'), 400);
   const forget = screen.querySelector('#pForget');
   if (forget) forget.onclick = () => {
     if (!confirm('Delete your name, avatar, birth year and game data from this phone? If you are in a game, you will leave it.')) return;
@@ -159,6 +198,7 @@ function renderHome() {
       </div>
       <p class="hint" id="hCodeHelp">One friend hosts and shares a code. Everyone else types it here to join their hunt.</p>
       <p class="err" id="hErr" hidden></p>
+      <button class="linkbtn" id="hGuide">❓ Show me how to play</button>
       <p class="legal"><a href="/how-to-play">How to play</a> · <a href="/privacy">Privacy</a> · <a href="/terms">Terms &amp; Conditions</a> · Play safe, stay out of private property</p>
     </section>`;
   const err = screen.querySelector('#hErr');
@@ -168,6 +208,8 @@ function renderHome() {
     screen.querySelectorAll('.mode').forEach((x) => { x.classList.toggle('on', x === b); x.setAttribute('aria-checked', x === b); });
   });
   screen.querySelector('#hEdit').onclick = renderProfile;
+  screen.querySelector('#hGuide').onclick = () => showGuide('home', true);
+  setTimeout(() => showGuide('home'), 400);
   screen.querySelector('#hHost').onclick = async (e) => {
     e.target.disabled = true;
     try {
@@ -415,6 +457,7 @@ function renderLobby() {
   const hs = screen.querySelector('#hunterSense');
   if (hs) hs.onchange = async () => { try { await rpc('set_hunter_sense', { ...auth(), p_on: hs.checked }); poll(); } catch (x) { err.textContent = x.message; err.hidden = false; } };
   showLobbyZone(g.zone);
+  setTimeout(() => showGuide(isHost ? 'lobbyHost' : 'lobbyGuest'), 300);
   screen.querySelector('#lLeave').onclick = leaveGame;
   screen.querySelector('#lStick').onclick = openStickers;
   screen.querySelector('#lShare').onclick = async () => {
@@ -606,6 +649,7 @@ function renderLive() {
   const hintsBtn = hud.querySelector('#gHints');
   if (hintsBtn) hintsBtn.onclick = openHints;
   hud.querySelector('#gMenu').onclick = openMenu;
+  if (liveGuideName()) showGuide(liveGuideName());
   hud.querySelector('#gStick').onclick = openStickers;
 
   // ----- markers
@@ -815,6 +859,7 @@ function openMenu() {
     ${S.me.team === 'spectator' ? '' : '<button class="btn soft" id="mCenter">Center on me</button>'}
     ${canSitOut ? '<button class="btn soft" id="mSit">Sit out and watch</button><p class="muted small">You stop hunting and your location is no longer shared. You watch with a 2 minute delay.</p>' : ''}
     ${isHost ? '<button class="btn soft" id="mEnd">End game for everyone</button>' : ''}
+    ${liveGuideName() ? '<button class="btn soft" id="mGuide">❓ How to play</button>' : ''}
     <button class="btn soft" id="mLeave">Leave game</button>
     <button class="btn primary" id="mClose">Back to the hunt</button></div>`;
   modal.querySelector('#mClose').onclick = () => { modal.innerHTML = ''; };
@@ -823,6 +868,8 @@ function openMenu() {
   if (sit) sit.onclick = async () => { modal.innerHTML = ''; try { await rpc('sit_out', auth()); toast('You are watching now.'); poll(); } catch (x) { toast(x.message); } };
   const ctr = modal.querySelector('#mCenter');
   if (ctr) ctr.onclick = () => { modal.innerHTML = ''; if (myPos) map.flyTo({ center: myPos, zoom: 17.2 }); else toast('Waiting for your GPS…'); };
+  const mg = modal.querySelector('#mGuide');
+  if (mg) mg.onclick = () => { modal.innerHTML = ''; showGuide(liveGuideName(), true); };
   modal.querySelector('#mLeave').onclick = leaveGame;
   const end = modal.querySelector('#mEnd');
   if (end) end.onclick = async () => { modal.innerHTML = ''; await rpc('end_game', auth()).catch((x) => toast(x.message)); poll(); };
