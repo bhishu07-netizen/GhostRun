@@ -18,6 +18,7 @@ export default defineConfig(({ mode }) => {
           main: resolve(__dirname, 'index.html'),
           privacy: resolve(__dirname, 'privacy.html'),
           terms: resolve(__dirname, 'terms.html'),
+          howToPlay: resolve(__dirname, 'how-to-play.html'),
         },
       },
     },

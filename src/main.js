@@ -159,7 +159,7 @@ function renderHome() {
       </div>
       <p class="hint" id="hCodeHelp">One friend hosts and shares a code. Everyone else types it here to join their hunt.</p>
       <p class="err" id="hErr" hidden></p>
-      <p class="legal"><a href="/privacy">Privacy</a> · <a href="/terms">Terms &amp; Conditions</a> · Play safe, stay out of private property</p>
+      <p class="legal"><a href="/how-to-play">How to play</a> · <a href="/privacy">Privacy</a> · <a href="/terms">Terms &amp; Conditions</a> · Play safe, stay out of private property</p>
     </section>`;
   const err = screen.querySelector('#hErr');
   const fail = (m) => { err.textContent = m; err.hidden = false; };

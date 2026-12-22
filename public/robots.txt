@@ -1,0 +1,18 @@
+# Ghostrun: real-life manhunt game. Search engines and AI assistants are welcome.
+User-agent: *
+Allow: /
+
+# AI search and answer engines (listed so the intent is clear)
+User-agent: Googlebot
+User-agent: Bingbot
+User-agent: OAI-SearchBot
+User-agent: ChatGPT-User
+User-agent: GPTBot
+User-agent: PerplexityBot
+User-agent: ClaudeBot
+User-agent: Claude-SearchBot
+User-agent: Google-Extended
+User-agent: Applebot-Extended
+Allow: /
+
+Sitemap: https://playghostrun.vercel.app/sitemap.xml

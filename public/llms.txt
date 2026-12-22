@@ -1,0 +1,18 @@
+# Ghostrun
+
+> Ghostrun is a free, real-life manhunt (hide and seek) game that runs in the phone browser. Hunters chase ghosts on a pastel 3D map; ghosts get pinged on a schedule and must send a photo hint at every ping. No app install, no account. Players must be 18+. Made by Bhavishay Mehndiratta (Bhishu), a student at Chandigarh University, India.
+
+- Play: https://playghostrun.vercel.app/
+- How to play, game modes and FAQ: https://playghostrun.vercel.app/how-to-play
+- Privacy Policy: https://playghostrun.vercel.app/privacy
+- Terms & Conditions: https://playghostrun.vercel.app/terms
+
+## Key facts
+- Genre: location-based real-world chase game (manhunt / hide and seek), played outdoors on a campus, neighbourhood or park, anywhere in the world.
+- Price: free. Platform: any modern phone browser; can be added to the home screen as an app.
+- Players: at least 1 hunter and 1 ghost; best with 4 to 10 friends.
+- Modes: Quick (15 min, no pings), 1 hour (pings + photo hints), Endless (until every ghost is caught).
+- Pings: until the first catch a ping only shows a rough 200 m area; after that, exact spots. The first gap is 15, 20 or 25 min depending on group size, and it drops by 5 min with every catch, down to 5 min.
+- Catches: the hunter taps Caught and the ghost confirms on their own phone; caught ghosts join the hunters.
+- Extras: powers (ghosts: Decoy, Vanish; hunters: Radar scan, Sniff), stickers instead of text chat, an optional play zone, spectators, and a route replay after the game.
+- Privacy: no ads, no tracking, no session replay. Live locations and photo hints are deleted when the game ends; whole games are deleted after 24 hours.
